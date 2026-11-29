@@ -1,5 +1,18 @@
 # Änderungen
 
+## 2.2.0 – 29. November 2026
+
+### Linux (KDE)
+- **Neu im Startmenü:** „Task Board starten“, „Task Board neu starten“ und „Task Board beenden“.
+  - **Starten** zeigt die Liste wieder an. Fehlt sie auf dem Desktop, holt Task Board sie mit allen Einstellungen hierher. Das passiert zum Beispiel, wenn sie auf einer anderen Aktivität liegt oder auf einem Bildschirm, der gerade nicht angeschlossen ist. Läuft die Arbeitsfläche (Plasma) gar nicht, wird sie gestartet.
+  - **Neu starten** startet die Arbeitsfläche neu, in der Task Board läuft, falls etwas hängt. Läuft der Dienst für die Aktivitäten nicht, wird er vorher gestartet.
+  - **Beenden** blendet Liste und Seitenleiste bis zum nächsten Anmelden aus. So lange gibt es auch keinen Abgleich und keine Erinnerungen. „Task Board starten“ holt alles sofort zurück.
+- **Erinnerungen:** Die Knöpfe „Erledigt“ und „In 15 Min nochmal“ funktionieren wieder. Unter Ubuntu und Kubuntu 26.04 blockierte ein Schutzprofil des Systems (AppArmor) die Rückmeldung an `notify-send`; die Knöpfe taten nichts, und jede Erinnerung ließ ein wartendes Programm im Hintergrund zurück. Task Board meldet sich jetzt direkt bei KDE und erscheint in den Systemeinstellungen unter „Benachrichtigungen“ als eigener Eintrag, dort lässt sich zum Beispiel ein Ton einstellen.
+- Updates tauschen ihre eigenen Dateien jetzt sicher aus. Bisher konnte das laufende Update-Skript dabei durcheinandergeraten; im Update-Protokoll stand dann „update.sh: 81: … not found“.
+
+### Windows
+- Keine Änderungen, Windows bleibt bei 2.1.1.
+
 ## 2.1.1 – 16. November 2026
 
 ### Linux (KDE)

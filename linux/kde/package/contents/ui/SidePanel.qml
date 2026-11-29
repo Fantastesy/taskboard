@@ -15,7 +15,8 @@ Item {
     property var app
 
     readonly property string mode: Plasmoid.configuration.mode
-    readonly property bool active: mode === "sidebar" || mode === "both"
+    // aus, solange Task Board angehalten ist ("Task Board beenden" im Startmenue, main.qml stopped)
+    readonly property bool active: (mode === "sidebar" || mode === "both") && !(app && app.stopped)
     readonly property bool onLeft: Plasmoid.configuration.side === "left"
     readonly property int margin: 8
     // Arbeitsbereich des Bildschirms (ohne Leisten), in globalen Koordinaten

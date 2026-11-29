@@ -13,6 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 cp -r "$root/linux/kde/package" "$tmp/package"
 cp "$root/linux/kde/update.sh" "$tmp/update.sh"
 cp "$root/linux/kde/google-sync.py" "$tmp/google-sync.py"
+cp "$root/linux/kde/control.sh" "$tmp/control.sh"
 # Zugang zum Google-Cloud-Projekt "Task Board" (Desktop-App): liegt nicht im Repo, kommt nur ins fertige Setup
 extra=""
 if [ -f "$root/.secrets/google-client.json" ]; then
@@ -30,7 +31,7 @@ rm -f "$out"/ObsidianTodo-KDE-Setup*.sh "$out"/TaskBoard-KDE-Setup*.sh
 f="$out/TaskBoard-KDE-Setup-$ver.sh"
 sed 's/\r$//' "$root/linux/kde/setup.sh" > "$f"
 printf '\n__PAYLOAD_BELOW__\n' >> "$f"
-tar -C "$tmp" -cz package update.sh google-sync.py $extra version.txt repo.txt | base64 >> "$f"
+tar -C "$tmp" -cz package update.sh google-sync.py control.sh $extra version.txt repo.txt | base64 >> "$f"
 chmod +x "$f"
 cp "$f" "$out/ObsidianTodo-KDE-Setup-$ver.sh"   # alter Name fuer Auto-Update bis 1.3.0
 echo "Fertig: $f ($(du -h "$f" | cut -f1), Version $ver)"

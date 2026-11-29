@@ -44,6 +44,31 @@ PlasmoidItem {
     property bool pendingRebuild: false
     onEditingChanged: if (!editing && pendingRebuild) rebuildRows()
 
+    // ---------- Pause ("Task Board beenden" im Startmenue, control.sh) ----------
+    // Solange der Merker im Laufzeitordner der Sitzung liegt, ist Task Board still: keine Liste, keine Seitenleiste,
+    // kein Abgleich, keine Erinnerungen, das Tastenkuerzel tut nichts. Beim Abmelden/Neustart leert das System den
+    // Ordner - danach laeuft alles wieder. "Task Board starten" loescht den Merker sofort.
+    property bool stopped: false
+    onStoppedChanged: {
+        if (stopped) {
+            hideReveal();
+            form.visible = false;
+            settings.visible = false;
+            if (inPanel) expanded = false;
+        } else {
+            // wieder da: Liste frisch lesen und kurz einblenden (wie nach dem Anmelden), damit man es sieht.
+            // Einblenden erst danach: die Seitenleiste (side.active) hat "stopped" in diesem Moment evtl. noch nicht gesehen.
+            refresh();
+            Qt.callLater(reveal);
+        }
+    }
+    Timer {
+        interval: 2000; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: root.run('[ -e "${XDG_RUNTIME_DIR:-/tmp}/taskboard-stopped-$(id -u)" ] && echo 1; true', function (code, out) {
+            root.stopped = out.trim() === "1";
+        })
+    }
+
     Plasmoid.icon: "checkbox"
     // eigener dunkler, durchsichtiger Hintergrund wie unter Windows statt Plasma-Rahmen
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
@@ -71,6 +96,7 @@ PlasmoidItem {
     // Den Status NICHT selbst auf "Aufmerksamkeit" setzen: KDE merkt sich beim Aufklappen den Status
     // und stellt ihn beim Zuklappen wieder her - dann bliebe die Leiste dauerhaft sichtbar.
     function reveal() {
+        if (stopped) return;
         var per = Plasmoid.configuration.revealPerItem;
         if (!model || model.openCount === 0 || per <= 0) return;
         var secs = Math.min(120, per * model.openCount);
@@ -137,6 +163,8 @@ PlasmoidItem {
     // sofort darueber ist; Drueberfahren klappt die Liste auf, Klick klappt auf/zu.
     compactRepresentation: MouseArea {
         hoverEnabled: true
+        enabled: !root.stopped
+        opacity: root.stopped ? 0 : 1
         Layout.fillHeight: Plasmoid.formFactor === PlasmaCore.Types.Vertical
         Layout.fillWidth: Plasmoid.formFactor === PlasmaCore.Types.Horizontal
         Layout.minimumWidth: Kirigami.Units.iconSizes.small
@@ -177,7 +205,7 @@ PlasmoidItem {
             // hoechstens bildschirmhoch, sonst blaettert die Liste
             maxHeight: Plasmoid.containment && Plasmoid.containment.availableScreenRect.height > 0
                 ? Plasmoid.containment.availableScreenRect.height - Kirigami.Units.gridUnit * 2 : 1e6
-            visible: root.mode !== "sidebar" || root.inPanel
+            visible: !root.stopped && (root.mode !== "sidebar" || root.inPanel)
             opacity: root.inPanel ? 1 : root.deskOpacity
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
         }
@@ -216,7 +244,7 @@ PlasmoidItem {
     // Tastenkuerzel des Widgets (Setup traegt Meta+Shift+T ein) -> neuer Punkt
     Connections {
         target: Plasmoid
-        function onActivated() { root.openForm(null) }
+        function onActivated() { if (!root.stopped) root.openForm(null) }
     }
 
     // ---------- Shell-Befehle ----------
@@ -255,7 +283,7 @@ PlasmoidItem {
 
     // ---------- Einstellungen laden ----------
     function loadConfig() {
-        run('printf "HOME=%s\\n" "$HOME"; cat "${XDG_CONFIG_HOME:-$HOME/.config}/taskboard/config" 2>/dev/null; command -v notify-send >/dev/null && echo NOTIFY=1; command -v python3 >/dev/null && echo PYTHON=1; printf "TEST=%s\\n" "$TASKBOARD_TEST"; [ -f /tmp/taskboard-test.enable ] && echo TESTCMD=1; printf "APPVERSION=%s\\n" "$(head -n1 "${XDG_DATA_HOME:-$HOME/.local/share}/taskboard/version.txt" 2>/dev/null)"',
+        run('printf "HOME=%s\\n" "$HOME"; cat "${XDG_CONFIG_HOME:-$HOME/.config}/taskboard/config" 2>/dev/null; command -v notify-send >/dev/null && echo NOTIFY=1; [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/knotifications6/taskboard.notifyrc" ] && echo NOTIFYRC=1;command -v python3 >/dev/null && echo PYTHON=1; printf "TEST=%s\\n" "$TASKBOARD_TEST"; [ -f /tmp/taskboard-test.enable ] && echo TESTCMD=1; printf "APPVERSION=%s\\n" "$(head -n1 "${XDG_DATA_HOME:-$HOME/.local/share}/taskboard/version.txt" 2>/dev/null)"',
             function (code, out) {
                 var cfg = {};
                 out.split("\n").forEach(function (l) {
@@ -267,6 +295,7 @@ PlasmoidItem {
                 archiveFile = cfg.ARCHIVE_FILE || "";
                 vaultName = cfg.VAULT_NAME || "";
                 hasNotifySend = cfg.NOTIFY === "1";
+                hasNotifyrc = cfg.NOTIFYRC === "1";
                 hasPython = cfg.PYTHON === "1";
                 version = cfg.APPVERSION || "";
                 configMissing = todoFile === "";
@@ -280,7 +309,7 @@ PlasmoidItem {
 
     // ---------- Lesen / Anzeigen ----------
     function refresh() {
-        if (configMissing || busy || todoFile === "") return;
+        if (configMissing || busy || todoFile === "" || stopped) return;
         readFile(todoFile, function (c) {
             if (busy) return;
             if (c === null) { fileMissing = true; return; }
@@ -572,21 +601,36 @@ PlasmoidItem {
     function openLink(url) { if (url) Qt.openUrlExternally(url); }
 
     // ---------- Erinnerungen ----------
+    // Meldung mit "Erledigt" / "In 15 Min nochmal" direkt ueber KDE (Reminder.qml). Nur wenn das nicht geht:
+    // notify-send ohne Knoepfe (mit Knoepfen haengt es unter Ubuntu 26.04, siehe Reminder.qml), sonst kdialog.
+    property bool hasNotifyrc: false
+    Loader {
+        id: reminder
+        source: "Reminder.qml"
+        onLoaded: item.ownConfig = Qt.binding(function () { return root.hasNotifyrc; })
+    }
+    Connections {
+        target: reminder.item
+        ignoreUnknownSignals: true
+        function onDone(key) {
+            if (key === "__test__") { root.run('printf %s aktion=erledigt > /tmp/taskboard-test.out'); return; }
+            root.doneByKey(key);
+        }
+        function onSnooze(key) {
+            if (key === "__test__") { root.run('printf %s aktion=spaeter > /tmp/taskboard-test.out'); return; }
+            root.reminderState.snoozed[key] = Date.now() + 15 * 60000;
+        }
+    }
+    function notifyDue(key, body) {
+        if (reminder.item && reminder.item.show(key, body)) return;
+        if (hasNotifySend) run('notify-send -a "Task Board" -i checkbox -u critical "Todo fällig" ' + q(body));
+        else run('kdialog --title "Todo fällig" --passivepopup ' + q(body) + ' 60');
+    }
     function checkReminders() {
-        if (!model || !Plasmoid.configuration.remindOn) return;
+        if (!model || !Plasmoid.configuration.remindOn || stopped) return;
         var lead = Plasmoid.configuration.remindLead * 60000;
         Core.dueReminders(model, reminderState, new Date(Date.now() + lead)).forEach(function (r) {
-            var body = r.title + " (" + r.time + ")";
-            if (hasNotifySend) {
-                run('notify-send -a "Task Board" -i checkbox -u critical --action=done=Erledigt --action=snooze="In 15 Min nochmal" --wait "Todo fällig" ' + q(body),
-                    function (code, out) {
-                        var a = out.trim();
-                        if (a === "done") doneByKey(r.key);
-                        else if (a === "snooze") reminderState.snoozed[r.key] = Date.now() + 15 * 60000;
-                    });
-            } else {
-                run('kdialog --title "Todo fällig" --passivepopup ' + q(body) + ' 60');
-            }
+            notifyDue(r.key, r.title + " (" + r.time + ")");
         });
     }
     function doneByKey(key) {
@@ -646,7 +690,7 @@ PlasmoidItem {
             });
     }
     function runSync() {
-        if (!googleOn || configMissing) return;
+        if (!googleOn || configMissing || stopped) return;
         if (syncRunning) { syncAgain = true; return; }
         syncRunning = true;
         run('python3 ' + gpy + ' sync 2>/dev/null', function (code, out) {
@@ -798,6 +842,9 @@ PlasmoidItem {
                 else if (c === "settings") root.openSettings();
                 else if (c === "closesettings") settings.visible = false;
                 else if (c === "reveal") root.reveal();
+                // Test-Erinnerung mit Knoepfen; ein Klick schreibt "aktion=erledigt|spaeter" nach /tmp/taskboard-test.out
+                else if (c === "remindtest") root.notifyDue("__test__", "TEST – bitte auf „Erledigt“ oder „In 15 Min nochmal“ klicken");
+                else if (c === "reminderinfo") root.run('printf %s ' + root.q("geladen=" + (reminder.status === Loader.Ready) + " eigeneArt=" + root.hasNotifyrc) + ' > /tmp/taskboard-test.out');
                 else if (c.indexOf("mode=") === 0) Plasmoid.configuration.mode = c.substring(5);
                 else if (c.indexOf("scroll=") === 0) side.panelList.scrollBy(+c.substring(7));
                 else if (c.indexOf("opendelay=") === 0) Plasmoid.configuration.openDelay = +c.substring(10);
@@ -808,7 +855,7 @@ PlasmoidItem {
                 else if (c === "deskinfo") { var d2 = root.fullRepresentationItem.children[0]; var bx = d2.deskContainer(); root.run("printf %s " + root.q(bx ? "halter " + bx.width + "x" + bx.height + " liste " + d2.implicitWidth + "x" + d2.implicitHeight : "kein Halter") + " > /tmp/taskboard-test.out"); }
                 else if (c === "desksize") { var d3 = root.fullRepresentationItem.children[0]; var b3 = d3.deskContainer(); b3.height = d3.implicitHeight; root.run("printf %s " + root.q("halter jetzt " + b3.width + "x" + b3.height) + " > /tmp/taskboard-test.out"); }
                 else if (c === "direct" || c === "undirect") { var dv = root.fullRepresentationItem.children[0]; dv.setDirectMove(c === "direct"); root.run("printf %s " + root.q(dv.box ? "bedingung=" + dv.box.editModeCondition : "kein Halter") + " > /tmp/taskboard-test.out"); }
-                else if (c === "status") root.run('printf %s ' + root.q("shown=" + side.shown + " mode=" + root.mode + " hotkey=" + root.hotkey + " version=" + root.version) + ' > /tmp/taskboard-test.out');
+                else if (c === "status") root.run('printf %s ' + root.q("shown=" + side.shown + " mode=" + root.mode + " hotkey=" + root.hotkey + " version=" + root.version + " stopped=" + root.stopped + " edge=" + side.active) + ' > /tmp/taskboard-test.out');
             });
         })
     }

@@ -54,9 +54,12 @@ Das Setup
 - findet Obsidian (Paket, Flatpak, Snap oder AppImage) und installiert es auf Wunsch mit (Flatpak, sonst AppImage),
 - lässt dich einen vorhandenen Vault wählen oder einen neuen anlegen und verwendet eine vorhandene `Todo.md` weiter,
 - installiert das Widget (als Seitenleiste am rechten Rand, auf dem Desktop oder beides) und richtet **Meta+Shift+T** als Tastenkürzel ein,
+- legt im Startmenü „Task Board starten“, „Task Board neu starten“, „Task Board beenden“ und „Task Board entfernen“ an,
 - braucht keine Root-Rechte.
 
-Erinnerungen mit den Knöpfen „Erledigt“ / „In 15 Min nochmal“ brauchen `notify-send` (Paket `libnotify-bin` bzw. `libnotify`). GNOME-Unterstützung ist geplant.
+**Startmenü:** „Starten“ zeigt die Liste wieder an und holt sie mit allen Einstellungen auf den aktuellen Desktop, falls sie dort fehlt (z. B. weil sie auf einer anderen Aktivität oder einem gerade nicht angeschlossenen Bildschirm liegt). „Neu starten“ startet die Arbeitsfläche (Plasma) neu, in der Task Board läuft. „Beenden“ blendet Liste und Seitenleiste bis zum nächsten Anmelden aus.
+
+Erinnerungen mit den Knöpfen „Erledigt“ / „In 15 Min nochmal“ kommen direkt über die KDE-Benachrichtigungen (in den Systemeinstellungen unter „Benachrichtigungen“ → „Task Board“). GNOME-Unterstützung ist geplant.
 
 Was sich in welcher Version geändert hat, steht im [CHANGELOG](CHANGELOG.md).
 
