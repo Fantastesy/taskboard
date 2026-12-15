@@ -248,21 +248,40 @@ PlasmoidItem {
     }
 
     // ---------- Shell-Befehle ----------
-    P5Support.DataSource {
-        id: exec
-        engine: "executable"
-        property var callbacks: ({})
-        onNewData: (sourceName, data) => {
-            var cb = callbacks[sourceName];
-            delete callbacks[sourceName];
-            disconnectSource(sourceName);
-            if (cb) cb(data["exit code"], data["stdout"] || "", data["stderr"] || "");
+    // Jeder Befehl braucht einen eigenen Namen (bei gleichem Namen kommt nur die alte Ausgabe zurueck). Eine DataSource
+    // vergisst benutzte Namen aber nie und wird mit jedem langsamer: plasmashell lag nach Tagen bei 100 % eines Kerns.
+    // Deshalb uebernimmt nach 200 Befehlen eine frische; die alte wird geloescht, sobald ihr letzter Befehl fertig ist.
+    Component {
+        id: execComponent
+        P5Support.DataSource {
+            id: runner
+            engine: "executable"
+            property var callbacks: ({})
+            property int used: 0
+            property int pending: 0
+            onNewData: (sourceName, data) => {
+                if (!(sourceName in callbacks)) return;
+                var cb = callbacks[sourceName];
+                delete callbacks[sourceName];
+                disconnectSource(sourceName);
+                pending--;
+                if (pending === 0 && root.exec !== runner) runner.destroy();
+                if (cb) cb(data["exit code"], data["stdout"] || "", data["stderr"] || "");
+            }
         }
     }
+    property var exec: null
     property int execCounter: 0
     function run(cmd, cb) {
+        if (!exec || exec.used >= 200) {
+            var old = exec;
+            exec = execComponent.createObject(root);
+            if (old && old.pending === 0) old.destroy();
+        }
         execCounter++;
-        var key = cmd + " # " + execCounter;   // jede Quelle braucht einen eigenen Namen
+        var key = cmd + " # " + execCounter;
+        exec.used++;
+        exec.pending++;
         exec.callbacks[key] = cb || null;
         exec.connectSource(key);
     }

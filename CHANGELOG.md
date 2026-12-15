@@ -1,5 +1,13 @@
 # Änderungen
 
+## 2.2.1 – 15. Dezember 2026
+
+### Linux (KDE)
+- **Plasma wird nicht mehr immer langsamer:** Lief der Rechner mehrere Tage durch, brauchte die Arbeitsfläche (plasmashell) durch Task Board immer mehr Rechenzeit und Arbeitsspeicher, bis ein ganzer Prozessorkern ausgelastet war. Plasma merkte sich jeden der kleinen Befehle, mit denen Task Board die Liste aktuell hält. Task Board räumt diese Merkliste jetzt regelmäßig weg, Rechenzeit und Speicher bleiben gleich.
+
+### Windows
+- Keine Änderungen, Windows bleibt bei 2.1.1.
+
 ## 2.2.0 – 29. November 2026
 
 ### Linux (KDE)
