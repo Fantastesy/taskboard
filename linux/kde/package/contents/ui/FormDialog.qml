@@ -59,10 +59,15 @@ Window {
         errorText = ""; confirmDelete = false; calOpen = false; otherTime = false; custOpen = false;
         custN = 1; custUnit = 0; custDays = [false, false, false, false, false, false, false];
     }
-    function openNew() {
+    // v = schon erkannte Werte aus der Schnell-Eingabe (Core.quickParse)
+    function openNew(v) {
         reset();
         mode = "new"; line = -1; orig = "";
-        titleField.text = ""; date = ""; time = ""; rule = ""; notes = []; tags = [];
+        titleField.text = v ? v.title : ""; date = v ? v.date : ""; time = v ? v.time : ""; rule = v ? v.rule : "";
+        notes = []; tags = v ? v.tags.slice() : [];
+        otherTime = time !== "" && times.indexOf(time) < 0;
+        if (otherTime) otherField.text = time;
+        if (rule !== "" && standardRules.indexOf(rule) < 0) loadCustom(rule);
         showDialog();
     }
     function openEdit(values, ln, o) {
@@ -380,7 +385,7 @@ Window {
             }
 
             // ---------- Tags (anlegen und Farben in den Einstellungen) ----------
-            Caption { text: "Tags" }
+            Caption { text: "Filter" }
             Flow {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
@@ -406,7 +411,7 @@ Window {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: P.done
-                text: "Noch keine Tags – anlegen in den Einstellungen (Zahnrad)."
+                text: "Noch keine Filter – anlegen mit „+ Filter“ oben in der Liste."
             }
 
             // ---------- Zusammenfassung ----------

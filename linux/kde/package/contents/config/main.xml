@@ -17,6 +17,12 @@
     <entry name="accent" type="String"><default>lila</default></entry>
     <!-- Deckkraft des Hintergrunds 0..255 -->
     <entry name="opacity" type="Int"><default>170</default></entry>
+    <!-- plain | glass: heller Schimmer ueber der Liste -->
+    <entry name="style" type="String"><default>plain</default></entry>
+    <!-- eingeklappte Unteraufgaben: JSON-Liste der Eintraege -->
+    <entry name="foldedSubs" type="String"><default>[]</default></entry>
+    <!-- Tastenkuerzel "Task Board zeigen": control.sh show schreibt hier die Uhrzeit hinein -->
+    <entry name="showTick" type="String"><default></default></entry>
     <!-- fast | normal | slow: Wartezeit nach Maus-weg -->
     <entry name="speed" type="String"><default>normal</default></entry>
     <!-- Seitenleiste oeffnen: so viele Millisekunden muss die Maus am Rand bleiben (0 = sofort, 400, 800) -->
@@ -29,7 +35,8 @@
     <entry name="autoUpdate" type="Bool"><default>true</default></entry>
     <!-- eigene Tags mit Farbe: "arbeit:blau,privat:pink" (Farben wie accent, dazu grau) -->
     <entry name="tags" type="String"><default></default></entry>
-    <!-- true = Datei wurde einmal nach der alten Anzeige sortiert; seitdem gilt die Reihenfolge in der Datei -->
-    <entry name="manualOrder" type="Bool"><default>false</default></entry>
+    <!-- Es gilt die Reihenfolge in der Datei. Bis 2.2.1 war der Standard false: jedes neu angelegte Widget sortierte die
+         Liste einmal nach Datum um und zerstoerte die eigene Reihenfolge -->
+    <entry name="manualOrder" type="Bool"><default>true</default></entry>
   </group>
 </kcfg>

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PC3
 import org.kde.kirigami as Kirigami
 import "../code/palette.js" as P
+import "../code/todo.js" as Core
 
 Rectangle {
     id: view
@@ -16,6 +17,15 @@ Rectangle {
     // blaettert man mit dem Mausrad (wie unter Windows)
     property real maxHeight: 1e6
     function scrollTop() { flick.contentY = 0; }
+    // unter der Schnell-Eingabe angeklickt
+    property string pickDate: ""
+    property var pickTags: []
+    function clearQuick() { quick.text = ""; pickDate = ""; pickTags = []; }
+    function flipTag(n) { pickTags = pickTags.indexOf(n) >= 0 ? pickTags.filter(function (t) { return t !== n; }) : pickTags.concat([n]); }
+    function testPick(t) { var a = t.split("|"); quick.text = a[0]; pickDate = Core.iso(Core.addDays(Core.today(), 1)); flipTag(a[1]); if (a[2]) { app.quickAdd(quick.text, pickDate, pickTags); clearQuick(); } }   // nur fuer Tests
+    function focusQuick() { quick.forceActiveFocus(); }
+    function testType(t) { quick.text = t; }     // nur fuer Tests
+    function testBar() { return "undo:" + undoChip.visible + " archivieren:" + cleanLabel.visible; }
 
     // Plasmas Halter des Widgets auf dem Desktop (ItemContainer)
     function deskContainer() {
@@ -68,6 +78,24 @@ Rectangle {
     Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
     Kirigami.Theme.inherit: false
 
+    // Glas (Einstellung "Stil"): Schimmer von oben und eine helle Kante, bei wenig Hintergrund etwas kraeftiger
+    Rectangle {
+        visible: Plasmoid.configuration.style === "glass"
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: parent.radius - 1
+        readonly property bool strong: Plasmoid.configuration.opacity <= 100
+        gradient: Gradient {
+            GradientStop { position: 0; color: Plasmoid.configuration.opacity <= 100 ? "#40FFFFFF" : "#2CFFFFFF" }
+            GradientStop { position: 0.35; color: "#10FFFFFF" }
+            GradientStop { position: 1; color: "#04FFFFFF" }
+        }
+        Rectangle {
+            x: parent.radius; width: parent.width - 2 * parent.radius; height: 1
+            color: parent.strong ? "#A0FFFFFF" : "#70FFFFFF"
+        }
+    }
+
     // ---------- Punkte verschieben (Ziehen in TaskRow) ----------
     property int dragFrom: -1
     property int dragTo: -1
@@ -110,7 +138,11 @@ Rectangle {
     // ---------- Blaettern ----------
     // Hoehe von allem ausser den Zeilen (Kopf, "+ Neuer Eintrag", Hinweise); daraus der Platz fuer die Zeilen
     readonly property real indH: Math.round(Kirigami.Units.gridUnit * 1.3)
-    readonly property real chromeH: head.implicitHeight + addRow.implicitHeight + addRow.Layout.topMargin
+    readonly property real chromeH: head.implicitHeight + quickRow.implicitHeight + quickRow.Layout.topMargin
+        + (filterRow.visible ? filterRow.implicitHeight + filterRow.Layout.topMargin + filterRow.Layout.bottomMargin : 0)
+        + (quickPicks.visible ? quickPicks.implicitHeight + quickPicks.Layout.topMargin : 0)
+        + (quickHint.visible ? quickHint.implicitHeight : 0)
+        + (addRow.visible ? addRow.implicitHeight + addRow.Layout.topMargin : 0)
         + (moreLabel.visible ? moreLabel.implicitHeight + moreLabel.Layout.topMargin : 0)
         + (setupHint.visible ? setupHint.implicitHeight + col.spacing : 0)
         + col.spacing + Kirigami.Units.largeSpacing * 2 + 2
@@ -215,7 +247,8 @@ Rectangle {
             PC3.Label {
                 text: view.app.configMissing ? "nicht eingerichtet"
                     : view.app.fileMissing ? "Datei fehlt"
-                    : view.app.model ? view.app.model.openCount + " offen" : ""
+                    : view.app.model ? view.app.model.openCount + " offen" + (view.app.dueCount > 0 ? " · <font color='" + P.today.replace("#FF", "#") + "'>" + view.app.dueCount + " heute</font>" : "") : ""
+                textFormat: Text.StyledText
                 color: view.app.fileMissing || view.app.configMissing ? P.over : P.muted(Plasmoid.configuration.opacity <= 1)
                 font.weight: Font.DemiBold
             }
@@ -252,6 +285,69 @@ Rectangle {
             visible: (!view.app.collapsed || view.inPanel) && !view.app.configMissing
             Layout.fillWidth: true
             spacing: 0
+
+            // Filter: Alle | Heute | Tags (nur wenn es etwas zu filtern gibt)
+            Flow {
+                id: filterRow
+                visible: view.app.model !== null
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                Layout.bottomMargin: Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: view.app.filters
+                    delegate: Chip {
+                        text: modelData.label + "  " + modelData.count
+                        fontScale: 0.85
+                        implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.35)
+                        selected: view.app.filter === modelData.key
+                        textColor: selected ? P.text : modelData.key === "today" ? P.today
+                            : modelData.key === "" ? P.note : P.tagText(view.app.tagColor(modelData.label))
+                        // nochmal auf den gewaehlten Filter klicken = wieder alle
+                        onClicked: { view.scrollTop(); view.app.filter = selected ? "" : modelData.key; }
+                    }
+                }
+                // "+ Filter" wird beim Klick zum Eingabefeld: Enter oder Wegklicken legt an, Esc bricht ab
+                Item {
+                    id: filterAdd
+                    property bool editing: false
+                    visible: view.app.tagList.length < view.app.maxFilters
+                    width: editing ? Kirigami.Units.gridUnit * 7 : filterChip.implicitWidth
+                    height: filterChip.implicitHeight
+                    function finish(save) {
+                        if (!editing) return;
+                        editing = false;
+                        view.app.typing = false;
+                        if (save) view.app.addTag(filterField.text);
+                    }
+                    Chip {
+                        id: filterChip
+                        visible: !filterAdd.editing
+                        text: "+ Filter"
+                        fontScale: 0.85
+                        implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.35)
+                        textColor: P.accent(Plasmoid.configuration.accent)
+                        onClicked: { filterField.text = ""; filterAdd.editing = true; view.app.typing = true; filterField.forceActiveFocus(); }
+                    }
+                    PC3.TextField {
+                        id: filterField
+                        anchors.fill: parent
+                        visible: filterAdd.editing
+                        placeholderText: "Name"
+                        placeholderTextColor: P.done
+                        color: P.text
+                        font.pixelSize: Kirigami.Theme.defaultFont.pixelSize * 0.85
+                        leftPadding: Kirigami.Units.largeSpacing
+                        topPadding: 0
+                        bottomPadding: 0
+                        verticalAlignment: TextInput.AlignVCenter
+                        background: Rectangle { radius: Kirigami.Units.gridUnit * 0.45; color: P.btnFill; border.width: 1; border.color: P.check(Plasmoid.configuration.accent) }
+                        onAccepted: filterAdd.finish(true)
+                        Keys.onEscapePressed: filterAdd.finish(false)
+                        onActiveFocusChanged: if (!activeFocus) filterAdd.finish(true)
+                    }
+                }
+            }
 
             // Hinweis "weiter oben stehen noch Eintraege" (nur wenn geblaettert ist), Klick = eine Seite zurueck
             PC3.Label {
@@ -323,32 +419,125 @@ Rectangle {
 
             PC3.Label {
                 id: moreLabel
-                readonly property int hidden: view.app.model ? view.app.model.display.length - view.app.rows.length : 0
-                visible: (view.app.model && view.app.model.display.length === 0) || hidden > 0
+                readonly property int hidden: view.app.hiddenByLimit
+                visible: (view.app.model !== null && view.app.rows.length === 0) || hidden > 0
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.smallSpacing
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 color: P.muted(Plasmoid.configuration.opacity <= 1)
-                text: moreLabel.hidden > 0 ? "+ " + moreLabel.hidden + (view.app.obsidianOn ? " weitere in Obsidian" : " weitere bei Google") : "Alles erledigt"
+                text: moreLabel.hidden > 0 ? "+ " + moreLabel.hidden + (view.app.obsidianOn ? " weitere in Obsidian" : " weitere bei Google") : view.app.filter !== "" ? "Noch nichts in diesem Filter – unten eintippen legt es hier an" : "Alles erledigt"
+                wrapMode: Text.WordWrap
                 HoverHandler { cursorShape: moreLabel.hidden > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: if (moreLabel.hidden > 0) view.app.openInObsidian() }
             }
 
+            // Schnell-Eingabe: "Zahnarzt morgen 15 Uhr #privat", Enter speichert; "Mehr" oeffnet das Formular
             RowLayout {
-                id: addRow
+                id: quickRow
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
-                // als Knopf wie Zahnrad und Pfeil
+                spacing: Kirigami.Units.smallSpacing
+                PC3.TextField {
+                    id: quick
+                    Layout.fillWidth: true
+                    color: P.text
+                    placeholderTextColor: P.done
+                    placeholderText: "+ Neuer Eintrag, z. B. Zahnarzt morgen 15 Uhr"
+                    font.pixelSize: Kirigami.Theme.defaultFont.pixelSize * Plasmoid.configuration.fontScale
+                    topPadding: Kirigami.Units.smallSpacing * 1.5
+                    bottomPadding: Kirigami.Units.smallSpacing * 1.5
+                    leftPadding: Kirigami.Units.largeSpacing
+                    background: Rectangle {
+                        radius: Kirigami.Units.gridUnit * 0.45
+                        color: P.btnFill
+                        border.width: 1
+                        border.color: quick.activeFocus ? P.check(Plasmoid.configuration.accent) : P.btnStroke
+                    }
+                    readonly property bool busy: activeFocus && text.trim() !== ""
+                    onBusyChanged: view.app.typing = busy
+                    onAccepted: if (text.trim() !== "") { view.app.quickAdd(text, view.pickDate, view.pickTags); view.clearQuick(); }
+                    Keys.onEscapePressed: { view.clearQuick(); view.forceActiveFocus(); }
+                }
                 Chip {
                     iconButton: true
-                    text: "+ Neuer Eintrag"
+                    text: "Mehr"
                     textColor: P.accent(Plasmoid.configuration.accent)
-                    bold: true
-                    onClicked: view.app.openForm(null)
+                    onClicked: { view.app.quickMore(quick.text, view.pickDate, view.pickTags); view.clearQuick(); }
                 }
-                Item { Layout.fillWidth: true }
+            }
+            // Termin und Filter zum Anklicken, sobald etwas im Feld steht
+            Flow {
+                id: quickPicks
+                visible: quick.text.trim() !== ""
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: [["Heute", 0], ["Morgen", 1]]
+                    delegate: Chip {
+                        readonly property string day: Core.iso(Core.addDays(Core.today(), modelData[1]))
+                        text: modelData[0]
+                        fontScale: 0.85
+                        implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.35)
+                        selected: view.pickDate === day
+                        onClicked: view.pickDate = selected ? "" : day
+                    }
+                }
+                Repeater {
+                    model: view.app.tagList
+                    delegate: Chip {
+                        readonly property bool on: view.pickTags.indexOf(modelData.name) >= 0
+                        text: (on ? "✓ " : "") + modelData.name
+                        fontScale: 0.85
+                        implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.35)
+                        fill: on ? P.tagDot(modelData.color) : (hovered ? P.chipHover : P.chip)
+                        textColor: on ? P.text : P.tagText(modelData.color)
+                        onClicked: view.flipTag(modelData.name)
+                    }
+                }
+            }
+            PC3.Label {
+                id: quickHint
+                visible: text !== ""
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                elide: Text.ElideRight
+                color: P.accent(Plasmoid.configuration.accent)
+                font: Kirigami.Theme.smallFont
+                text: quick.text.trim() === "" ? "" : Core.quickInfo(view.app.quickForm(quick.text, view.pickDate, view.pickTags))
+            }
+
+            // Rueckgaengig bzw. Fehlermeldung, rechts "Erledigte archivieren"
+            RowLayout {
+                id: addRow
+                // nicht nach "visible" der Kinder fragen: das ist false, solange die Zeile selbst unsichtbar ist
+                readonly property bool canUndo: view.app.undo !== null
+                readonly property string info: view.app.notice !== "" ? view.app.notice : canUndo ? view.app.undo.label : ""
+                readonly property bool canClean: info === "" && !!view.app.model && view.app.model.doneCount > 0
+                visible: info !== "" || canClean
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
                 PC3.Label {
-                    visible: view.app.model && view.app.model.doneCount > 0
+                    id: noticeLabel
+                    visible: addRow.info !== ""
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    font: Kirigami.Theme.smallFont
+                    color: view.app.notice !== "" ? P.over : P.note
+                    text: addRow.info
+                }
+                Chip {
+                    id: undoChip
+                    visible: addRow.canUndo
+                    iconButton: true
+                    text: "↶ Rückgängig"
+                    textColor: P.accent(Plasmoid.configuration.accent)
+                    onClicked: view.app.undoLast()
+                }
+                Item { visible: addRow.canClean; Layout.fillWidth: true }
+                PC3.Label {
+                    id: cleanLabel
+                    visible: addRow.canClean
                     text: "Erledigte archivieren"
                     color: P.muted(Plasmoid.configuration.opacity <= 1)
                     font: Kirigami.Theme.smallFont

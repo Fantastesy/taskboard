@@ -282,6 +282,12 @@ Window {
                         onPicked: v => dlg.cfg.opacity = v
                     }
                     Setting {
+                        caption: "Stil"
+                        options: [["Schlicht", "plain"], ["Glas", "glass"]]
+                        current: dlg.cfg.style
+                        onPicked: v => dlg.cfg.style = v
+                    }
+                    Setting {
                         caption: "Akzentfarbe"
                         dots: true
                         options: P.ACCENT_NAMES.map(function (n) { return [n, n]; })
@@ -289,7 +295,7 @@ Window {
                         onPicked: v => dlg.cfg.accent = v
                     }
                     // ----- Tags: anlegen, Farbe wechseln (Klick auf den Tag), loeschen (×) -----
-                    Setting { caption: "Tags"; options: [] }
+                    Setting { caption: "Filter"; options: [] }
                     Flow {
                         Layout.fillWidth: true
                         Layout.topMargin: Kirigami.Units.smallSpacing
@@ -306,10 +312,13 @@ Window {
                                     border.color: P.tagDot(modelData.color)
                                     onClicked: dlg.app.cycleTagColor(modelData.name)
                                 }
+                                // steckt der Filter noch in Eintraegen, einmal nachfragen
                                 Chip {
-                                    iconName: "window-close"
-                                    textColor: P.done
-                                    onClicked: dlg.app.removeTag(modelData.name)
+                                    property bool ask: false
+                                    iconName: ask ? "" : "window-close"
+                                    text: ask ? "Löschen?" : ""
+                                    textColor: ask ? P.danger : P.done
+                                    onClicked: if (!ask && dlg.app.isUsed(modelData.name)) ask = true; else dlg.app.removeTag(modelData.name)
                                 }
                             }
                         }
@@ -318,14 +327,14 @@ Window {
                         Item {
                             id: tagAdd
                             property bool editing: false
-                            visible: dlg.app.tagList.length < 8
+                            visible: dlg.app.tagList.length < dlg.app.maxFilters
                             width: Math.max(addChip.implicitWidth, Kirigami.Units.gridUnit * 9)
                             height: addChip.implicitHeight
                             Chip {
                                 id: addChip
                                 anchors.fill: parent
                                 visible: !tagAdd.editing
-                                text: "+ Neuer Tag"
+                                text: "+ Neuer Filter"
                                 bold: true
                                 textColor: P.accent(dlg.cfg.accent)
                                 onClicked: { tagField.text = ""; tagAdd.editing = true; tagField.forceActiveFocus(); }
@@ -348,7 +357,7 @@ Window {
                             }
                         }
                     }
-                    Small { text: "Klick auf einen Tag wechselt seine Farbe. Zuweisen im Formular (neuer Eintrag / Rechtsklick). In der Datei steht er als #tag." }
+                    Small { text: "Klick auf einen Filter wechselt seine Farbe. Zuweisen: in der Liste auf das „+“ neben dem Eintrag klicken. Löschen entfernt nur den Filter, die Einträge bleiben." }
                 }
                 // ----- rechte Spalte: Verhalten -----
                 ColumnLayout {
@@ -492,8 +501,12 @@ Window {
                     ["Klick", "Eintrag abhaken (nochmal klicken = rückgängig)"],
                     ["Rechtsklick", "Eintrag bearbeiten oder löschen"],
                     ["Ziehen", "Eintrag mit der Maus an eine andere Stelle schieben (neue Einträge mit Datum kommen von selbst nach oben)"],
-                    ["+ Neuer Eintrag", "neuen Eintrag anlegen, überall auch mit dem Tastenkürzel (siehe oben)"],
-                    ["Enter", "speichert den Eintrag sofort (Datum vorher wählen oder später ergänzen)"],
+                    ["Schnell-Eingabe", "unten eintippen, Enter speichert. Versteht zum Beispiel „Zahnarzt morgen 15 Uhr #privat“, „Müll jeden Dienstag“ oder „Abgabe in 2 Wochen“. Text in Anführungszeichen bleibt, wie er ist"],
+                    ["Mehr", "öffnet das Formular mit allen Möglichkeiten, überall auch mit dem Tastenkürzel (siehe oben)"],
+                    ["Liste zeigen", "Meta+Shift+L holt die Liste nach vorn, nochmal drücken schiebt sie weg (ändern: Systemeinstellungen, Kurzbefehle, „Task Board zeigen“)"],
+                    ["Rückgängig", "steht nach jeder Änderung 12 Sekunden unter der Liste"],
+                    ["Filter", "oben anklicken zeigt nur diese Einträge, nochmal klicken zeigt wieder alle. „+ Filter“ legt einen neuen an. Neue Einträge landen im gewählten Filter"],
+                    ["▾ 1/4", "Unteraufgaben ein- und ausklappen"],
                     ["Titel „Todo“", dlg.app.obsidianOn ? "Liste in Obsidian öffnen" : "Google Tasks öffnen"],
                     ["Seitenleiste", "Maus an den Bildschirmrand – die Liste gleitet herein. Das ✕ oder ein Wechsel in ein anderes Fenster schiebt sie sofort wieder weg"],
                     ["Mausrad", "durch die Liste blättern, wenn nicht alle Einträge auf den Bildschirm passen"],

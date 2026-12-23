@@ -171,7 +171,8 @@ function dueLabel(due, done, t, now) {
     else if (n === 1) label = 'morgen';
     else if (n === -1) label = 'gestern';
     else if (n > 1 && n < 7) label = WEEKDAYS[due.getDay()];
-    else label = dotDate(due);
+    // weit weg: mit Jahr, sonst sieht 2028 aus wie naechstes Jahr
+    else label = dotDate(due) + (Math.abs(n) > 300 ? due.getFullYear() : '');
     if (t) label += ' ' + timeStr(t);
     if (done) return { label: label, state: 'done' };
     if (n < 0) return { label: label, state: 'over' };
@@ -645,6 +646,143 @@ function fromBase64(s) {
         if (i + 3 < s.length) b.push(n & 255);
     }
     return utf8Decode(b);
+}
+
+// ---------- Schnell-Eingabe: "Zahnarzt morgen 15 Uhr #privat" ----------
+// Versteht Datum, Uhrzeit, Wiederholung und #tags in normalem Deutsch und gibt Formularwerte zurueck.
+// Text in Anfuehrungszeichen bleibt, wie er ist. Bliebe kein Titel uebrig, wird nichts gedeutet.
+var QUICK_WD = '(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)';
+var QUICK_UNITS = { tag: 'Tage', tage: 'Tage', tagen: 'Tage', woche: 'Wochen', wochen: 'Wochen',
+    monat: 'Monate', monate: 'Monate', monaten: 'Monate', jahr: 'Jahre', jahre: 'Jahre', jahren: 'Jahre' };
+function quickParse(input, now) {
+    var plain = trim(String(input || '')), base = today(now);
+    var f = { title: plain, date: '', time: '', rule: '', tags: [], notes: [] };
+    var quotes = [];
+    var s = plain.replace(/"[^"]*"|„[^“”"]*[“”"]/g, function (q) { quotes.push(q); return '\u0001' + (quotes.length - 1) + '\u0001'; });
+    // erstes Vorkommen als eigenes Wort suchen; fn gibt false zurueck, wenn es doch nicht passt
+    function take(pattern, fn) {
+        var m = new RegExp('(^|\\s)(?:' + pattern + ')(?=$|[\\s,;!?])', 'i').exec(s);
+        if (!m || fn(m.slice(2)) === false) return false;
+        s = s.substring(0, m.index) + ' ' + s.substring(m.index + m[0].length);
+        return true;
+    }
+    function setDate(d) { f.date = iso(d); }
+    function weekday(name, afterToday) {
+        var n = ((WD_INPUT[name.toLowerCase()] - base.getDay()) % 7 + 7) % 7;
+        return addDays(base, n === 0 && afterToday ? 7 : n);
+    }
+    // Wiederholung
+    take('jeden ' + QUICK_WD, function (g) { setDate(weekday(g[0])); f.rule = WEEKDAYS[WD_INPUT[g[0].toLowerCase()]]; })
+        || take('alle (\\d{1,2}) (tage|wochen|monate|jahre)', function (g) { if (+g[0] < 1) return false; f.rule = 'alle ' + +g[0] + ' ' + QUICK_UNITS[g[1].toLowerCase()]; })
+        || take('(täglich|jeden tag|werktags|wöchentlich|jede woche|monatlich|jeden monat|jährlich|jedes jahr)', function (g) {
+            var r = g[0].toLowerCase();
+            f.rule = { 'jeden tag': 'täglich', 'jede woche': 'wöchentlich', 'jeden monat': 'monatlich', 'jedes jahr': 'jährlich' }[r] || r;
+        });
+    // Datum
+    if (!f.date) {
+        take('(?:am )?(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4}|\\d{2})?', function (g) {
+            var y = g[2] ? (+g[2] < 100 ? 2000 + +g[2] : +g[2]) : base.getFullYear(), d = dayOf(y, +g[1], +g[0]);
+            if (d.getMonth() + 1 !== +g[1] || d.getDate() !== +g[0]) return false;       // 31.02. gibt es nicht
+            if (!g[2] && d < base) d = dayOf(y + 1, +g[1], +g[0]);
+            setDate(d);
+        })
+        || take('in (\\d{1,3}|einem|einer) (tag|tagen|woche|wochen|monat|monaten|jahr|jahren)', function (g) {
+            var n = /^\d/.test(g[0]) ? +g[0] : 1, u = QUICK_UNITS[g[1].toLowerCase()];
+            if (u === 'Tage' || u === 'Wochen') return setDate(addDays(base, u === 'Wochen' ? 7 * n : n));
+            // 31.01. + 1 Monat = letzter Tag im Februar, nicht 03.03.
+            var mo = base.getMonth() + 1 + (u === 'Jahre' ? 12 * n : n), last = dayOf(base.getFullYear(), mo + 1, 0).getDate();
+            setDate(dayOf(base.getFullYear(), mo, Math.min(base.getDate(), last)));
+        })
+        || take('(heute|übermorgen|uebermorgen)', function (g) { setDate(resolveDate(g[0], now)); })
+        || (!/(^|\s)guten morgen/i.test(s) && take('morgen', function () { setDate(addDays(base, 1)); }))
+        || take('(?:am )?(nächsten |nächster |kommenden )?' + QUICK_WD, function (g) { setDate(weekday(g[1], !!g[0])); });
+    }
+    // Uhrzeit; Zeitraeume ("15 bis 17 Uhr", "9-12 Uhr") bleiben im Titel stehen
+    if (!/\d\s*(?:-|–|bis)\s*\d/i.test(s)) {
+        var clock = function (g) {
+            var h = +g[0], mi = g[1] ? +g[1] : 0;
+            if (h > 23 || mi > 59) return false;
+            f.time = pad(h) + ':' + pad(mi);
+        };
+        take('(?:um |ab )?(\\d{1,2})[:.](\\d{2}) ?uhr', clock) || take('(?:um |ab )?(\\d{1,2}):(\\d{2})', clock)
+            || take('(?:um |ab )?(\\d{1,2}) ?uhr', clock) || take('um (\\d{1,2})', clock);
+    }
+    f.tags = tagsOf(s);
+    s = trim(stripTags(s)).replace(/\s+([,;!?])/g, '$1').replace(/[\s,;]+$/, '').replace(/^[\s,;]+/, '');
+    s = s.replace(/\u0001(\d+)\u0001/g, function (a, i) { return quotes[+i]; });
+    if (!s) return { title: plain, date: '', time: '', rule: '', tags: [], notes: [] };
+    f.title = s;
+    if ((f.time || f.rule) && !f.date) setDate(base);
+    return f;
+}
+// Vorschau unter der Schnell-Eingabe, "" = nichts erkannt
+function quickInfo(f, now) {
+    var p = [];
+    if (f.date) p.push(dueLabel(fromIso(f.date), false, null, now).label);
+    if (f.time) p.push(f.time + ' Uhr');
+    if (f.rule) p.push('↻ ' + f.rule);
+    f.tags.forEach(function (t) { p.push('#' + t); });
+    return p.join(' · ');
+}
+
+// ---------- Filter ("", "today" oder "#tag") ----------
+function isDueNow(t, now) { var d = dueOf(t.text); return !!d && d <= today(now); }
+function matchesFilter(t, filter, now) {
+    if (!filter) return true;
+    if (filter === 'today') return isDueNow(t, now);
+    return t.tags.some(function (n) { return '#' + n.toLowerCase() === filter.toLowerCase(); });
+}
+// Filter, die in der Liste vorkommen (erste Schreibweise zaehlt)
+function usedFilters(model) {
+    var out = [], seen = {};
+    model.display.forEach(function (t) { t.tags.forEach(function (n) { var k = n.toLowerCase(); if (!seen[k]) { seen[k] = true; out.push(n); } }); });
+    return out;
+}
+// Filter loeschen: "#name" aus allen Eintraegen nehmen, die Eintraege bleiben. true = etwas geaendert
+function dropFilter(model, name) {
+    var changed = false;
+    model.display.forEach(function (t) {
+        var line = model.lines[t.line].replace(TAG_RE, function (all, pre, n) { return n.toLowerCase() === name.toLowerCase() ? '' : all; });
+        if (line !== model.lines[t.line]) { model.lines[t.line] = line; changed = true; }
+    });
+    return changed;
+}
+// Filter an einem Eintrag an- oder abwaehlen (Klick); alles andere in der Zeile bleibt. Gibt den neuen Text zurueck
+function toggleFilter(model, t, name) {
+    var f = formOf(t), k = name.toLowerCase();
+    var rest = f.tags.filter(function (n) { return n.toLowerCase() !== k; });
+    f.tags = rest.length < f.tags.length ? rest : f.tags.concat([name]);
+    var text = formText(f) + stampsOf(t.text);
+    model.lines[t.line] = /^(\s*[-*+] \[[ xX]\])/.exec(model.lines[t.line])[1] + ' ' + text;
+    return text;
+}
+// Auswahl fuer die Filterzeile: [{ key, label, count }], gezaehlt werden offene Punkte. names = angelegte Filter (auch leere)
+function filtersOf(model, now, names) {
+    var open = model.display.filter(function (t) { return !t.done; }), out = [], seen = {};
+    var due = open.filter(function (t) { return isDueNow(t, now); }).length;
+    if (due) out.push({ key: 'today', label: 'Heute', count: due });
+    (names || []).forEach(function (n) { var k = '#' + n.toLowerCase(); if (!seen[k]) out.push(seen[k] = { key: k, label: n, count: 0 }); });
+    open.forEach(function (t) {
+        t.tags.forEach(function (n) {
+            var k = '#' + n.toLowerCase();
+            if (seen[k]) { seen[k].count++; return; }
+            out.push(seen[k] = { key: k, label: n, count: 1 });
+        });
+    });
+    return [{ key: '', label: 'Alle', count: open.length }].concat(out);
+}
+
+// ---------- Rueckgaengig ----------
+// Alten Stand wiederherstellen. Zeilen, die es jetzt nicht mehr gibt, verlieren ihre Google-Kennung: Der Abgleich hat
+// die Aufgabe bei Google evtl. schon geloescht und wuerde sie sonst gleich wieder ins Archiv schieben.
+function undoContent(before, after) {
+    return before.replace(/%%tb:[A-Za-z0-9_=-]+%%/g, function (id) { return after.indexOf(id) >= 0 ? id : '\u0001'; }).replace(/\s*\u0001/g, '');
+}
+// Base64 in Stuecke teilen (je durch 4 teilbar): ein Shell-Befehl darf unter Linux hoechstens 128 KB lang sein
+function chunks(b64, size) {
+    var out = [];
+    for (var i = 0; i < b64.length; i += size) out.push(b64.substring(i, i + size));
+    return out.length ? out : [''];
 }
 
 // Text fuer die Shell in einfache Anfuehrungszeichen setzen

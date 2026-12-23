@@ -43,6 +43,7 @@ MENU_ENTRY="$APPS_DIR/taskboard-uninstall.desktop"
 MENU_START="$APPS_DIR/taskboard-start.desktop"
 MENU_RESTART="$APPS_DIR/taskboard-restart.desktop"
 MENU_STOP="$APPS_DIR/taskboard-stop.desktop"
+MENU_SHOW="$APPS_DIR/taskboard-show.desktop"     # seit 2.3.0, mit Tastenkuerzel Meta+Shift+L
 NOTIFYRC="${XDG_DATA_HOME:-$HOME/.local/share}/knotifications6/taskboard.notifyrc"
 # Namen bis 1.3.0 (Obsidian Todo) - werden beim Setup/Update umgezogen (migrate_files, migrate_widget)
 OLD_ID="io.github.fantastesy.obsidiantodo"
@@ -245,8 +246,11 @@ var id = '$PLUGIN_ID', mode = '$m', onlyMigrate = '${2:-0}' === '1', hadPanel = 
 panels().forEach(function (p) {
     var ours = p.widgets(id);
     if (!ours.length) return;
-    hadPanel = true;
     var others = p.widgets().length - ours.length;
+    // Update: nur die alte eigene Seitenleiste umbauen. Steckt das Widget in einer normalen Leiste (von Hand in die
+    // Taskleiste gelegt), bleibt es dort - sonst waeren Platz und Einstellungen nach jedem Update weg (23.12.2026)
+    if (onlyMigrate && others > 0) return;
+    hadPanel = true;
     ours.forEach(function (x) { x.remove(); });
     if (others === 0) p.remove();
 });
@@ -301,7 +305,7 @@ Deine Todo.md und das Archiv bleiben erhalten." || exit 0
         rmdir "$DATA_DIR" 2>/dev/null
     fi
     rm -rf "$CONF_DIR"
-    rm -f "$MENU_ENTRY" "$MENU_START" "$MENU_RESTART" "$MENU_STOP" "$NOTIFYRC" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/taskboard-update.desktop" \
+    rm -f "$MENU_ENTRY" "$MENU_START" "$MENU_RESTART" "$MENU_STOP" "$MENU_SHOW" "$NOTIFYRC" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/taskboard-update.desktop" \
         "${XDG_RUNTIME_DIR:-/tmp}/taskboard-stopped-$(id -u)"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
     info "$APP wurde entfernt. Deine Todo.md und das Archiv sind noch da."
@@ -667,6 +671,8 @@ if [ -f "$DATA_DIR/control.sh" ]; then
     menu_control "$MENU_START" "Task Board starten" "Zeigt die Todo-Liste wieder an und holt sie auf diesen Desktop, falls sie fehlt" media-playback-start start
     menu_control "$MENU_RESTART" "Task Board neu starten" "Startet die Arbeitsfläche (Plasma) neu, in der die Todo-Liste läuft" view-refresh restart
     menu_control "$MENU_STOP" "Task Board beenden" "Blendet die Todo-Liste bis zum nächsten Anmelden aus" media-playback-stop stop
+    menu_control "$MENU_SHOW" "Task Board zeigen" "Holt die Todo-Liste nach vorn, nochmal schiebt sie wieder weg" checkbox show
+    echo "X-KDE-Shortcuts=Meta+Shift+L" >> "$MENU_SHOW"
 fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
 

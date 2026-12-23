@@ -33,6 +33,7 @@ eq('taskText', Core.taskText('Lesen [[Buch|Das Buch]] https://www.example.com/a 
 eq('convertDates', Core.convertDates('Steuer @fr @15:00', NOW), 'Steuer ⏰ 15:00 📅 2026-11-06'.replace('⏰ 15:00 📅 2026-11-06', '📅 2026-11-06 ⏰ 15:00'));
 eq('dueLabel heute vorbei', Core.dueLabel(Core.fromIso('2026-11-01'), false, { h: 9, m: 0 }, NOW), { label: 'heute 09:00', state: 'over' });
 eq('dueLabel morgen', Core.dueLabel(Core.fromIso('2026-11-02'), false, null, NOW), { label: 'morgen', state: 'due' });
+eq('dueLabel mit Jahr, wenn weit weg', [Core.dueLabel(Core.fromIso('2028-04-01'), false, null, NOW).label, Core.dueLabel(Core.fromIso('2027-01-18'), false, null, NOW).label], ['01.04.2028', '18.01.']);
 eq('summary', Core.summary({ date: '2026-11-04', time: '15:00', rule: 'wöchentlich' }, NOW), 'Jeden Mittwoch, ab 04.11. um 15:00 – mit Erinnerung.');
 
 // Base64/UTF-8 Rundreise mit Emojis und Umlauten
@@ -108,6 +109,62 @@ eq('Wiederholung: Zeile behaelt Kennung', rg.lines[0], '- [ ] Müll 🔁 täglic
 const rs = { notified: {}, snoozed: {} };
 Core.dueReminders(Core.parse('- [ ] Anruf ⏰ 14:00 📅 2026-11-01\n'), rs, NOW);
 eq('Erinnerung nicht doppelt, wenn die Kennung dazukommt', Core.dueReminders(Core.parse('- [ ] Anruf ⏰ 14:00 📅 2026-11-01 %%tb:abc%%\n'), rs, NOW).length, 0);
+
+
+// ---------- Schnell-Eingabe (NOW = So, 01.11.2026) ----------
+const qp = (s, now) => { const f = Core.quickParse(s, now || NOW); return [f.title, f.date, f.time, f.rule, f.tags.join(',')]; };
+[
+    ['Zahnarzt morgen 15 Uhr #privat', ['Zahnarzt', '2026-11-02', '15:00', '', 'privat']],
+    ['Milch kaufen', ['Milch kaufen', '', '', '', '']],
+    ['Mathe lernen am Freitag um 16:30', ['Mathe lernen', '2026-11-06', '16:30', '', '']],
+    ['Oma anrufen Sonntag', ['Oma anrufen', '2026-11-01', '', '', '']],
+    ['Oma anrufen nächsten Sonntag', ['Oma anrufen', '2026-11-08', '', '', '']],
+    ['Geschenk 24.12.', ['Geschenk', '2026-12-24', '', '', '']],
+    ['TÜV am 3.2.', ['TÜV', '2027-02-03', '', '', '']],
+    ['Tarif 01.04.2028', ['Tarif', '2028-04-01', '', '', '']],
+    ['Unsinn 31.02.', ['Unsinn 31.02.', '', '', '', '']],
+    ['Müll jeden Dienstag 7 Uhr', ['Müll', '2026-11-03', '07:00', 'Di', '']],
+    ['Blumen alle 3 Tage', ['Blumen', '2026-11-01', '', 'alle 3 Tage', '']],
+    ['Tabletten jeden Tag um 8', ['Tabletten', '2026-11-01', '08:00', 'täglich', '']],
+    ['Abgabe in 2 Wochen', ['Abgabe', '2026-11-15', '', '', '']],
+    ['Anruf übermorgen, 9.15 Uhr', ['Anruf', '2026-11-03', '09:15', '', '']],
+    ['Guten Morgen sagen', ['Guten Morgen sagen', '', '', '', '']],
+    ['Training 15 bis 17 Uhr', ['Training 15 bis 17 Uhr', '', '', '', '']],
+    ['Film "Morgen 15 Uhr" schauen heute', ['Film "Morgen 15 Uhr" schauen', '2026-11-01', '', '', '']],
+    ['Update 24.12 testen', ['Update 24.12 testen', '', '', '', '']],
+    ['um 25 Uhr', ['um 25 Uhr', '', '', '', '']],
+    ['morgen', ['morgen', '', '', '', '']],
+    ['Morgenmantel waschen', ['Morgenmantel waschen', '', '', '', '']],
+    ['', ['', '', '', '', '']],
+].forEach(([s, want]) => eq('Schnell-Eingabe: ' + s, qp(s), want));
+eq('in 1 Monat ab 31.01.', qp('X in einem Monat', new Date(2027, 0, 31, 9))[1], '2027-02-28');
+eq('Vorschau', Core.quickInfo(Core.quickParse('Zahnarzt morgen 15 Uhr #privat', NOW), NOW), 'morgen · 15:00 Uhr · #privat');
+m = Core.parse('# Todo\n');
+Core.addTask(m, Core.quickParse('Müll jeden Dienstag 7 Uhr #haus', NOW), NOW);
+eq('Schnell-Eingabe in der Datei', m.lines.filter(l => /\[ \]/.test(l)), ['- [ ] Müll #haus 🔁 Di ⏰ 07:00 📅 2026-11-03 ➕ 2026-11-01']);
+
+// ---------- Filter ----------
+m = Core.parse('- [ ] a 📅 2026-10-30 #Schule\n- [ ] b 📅 2026-11-01\n- [ ] c 📅 2026-11-02 #schule\n- [x] d #alt\n');
+eq('Filterzeile', Core.filtersOf(m, NOW).map(f => f.label + f.count), ['Alle3', 'Heute2', 'Schule2']);
+eq('Filter Heute (auch ueberfaellig)', m.display.filter(t => Core.matchesFilter(t, 'today', NOW)).length, 2);
+eq('Filter Tag', m.display.filter(t => Core.matchesFilter(t, '#schule', NOW)).length, 2);
+eq('angelegter leerer Filter bleibt stehen', Core.filtersOf(m, NOW, ['Einkauf', 'schule']).map(f => f.label + f.count), ['Alle3', 'Heute2', 'Einkauf0', 'schule2']);
+eq('vorkommende Filter', Core.usedFilters(m), ['Schule', 'alt']);
+m = Core.parse('- [ ] a #Schule 📅 2026-10-30 %%tb:A%%\n- [ ] #schule b #Schulhof\n    - Notiz #schule\n');
+eq('Filter loeschen: Eintraege bleiben', [Core.dropFilter(m, 'schule'), m.lines.slice(0, 3), Core.dropFilter(m, 'schule')], [true, ['- [ ] a 📅 2026-10-30 %%tb:A%%', '- [ ] b #Schulhof', '    - Notiz #schule'], false]);
+
+m = Core.parse('- [ ] a [[X]] 🔁 täglich ⏰ 08:00 📅 2026-11-01 ➕ 2026-10-01 %%tb:A%%\n    - Notiz\n');
+const vorher = Core.serialize(m);
+Core.toggleFilter(m, m.display[0], 'Schule');
+eq('Filter per Klick dazu', m.lines[0], '- [ ] a [[X]] #Schule 🔁 täglich ⏰ 08:00 📅 2026-11-01 ➕ 2026-10-01 %%tb:A%%');
+m = Core.parse(Core.serialize(m)); Core.toggleFilter(m, m.display[0], 'schule');
+eq('Filter per Klick wieder weg', Core.serialize(m), vorher);
+
+// ---------- Rueckgaengig, grosse Dateien ----------
+eq('Rueckgaengig: geloeschte Zeile ohne alte Kennung', Core.undoContent('- [ ] a %%tb:A1%%\n- [ ] b %%tb:B1%%\n', '- [ ] a %%tb:A1%%\n'), '- [ ] a %%tb:A1%%\n- [ ] b\n');
+const big = Core.toBase64('Grüße 🔁\n'.repeat(20000)), parts = Core.chunks(big, 60000);
+eq('Stuecke: vollstaendig, jedes fuer sich gueltig', [parts.length > 3, parts.join('') === big, Buffer.concat(parts.map(p => Buffer.from(p, 'base64'))).toString() === 'Grüße 🔁\n'.repeat(20000)], [true, true, true]);
+eq('Stuecke: leere Datei', Core.chunks('', 60000), ['']);
 
 // echte Datei (nur lesen)
 const real = process.argv[2];

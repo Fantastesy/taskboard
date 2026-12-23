@@ -12,9 +12,12 @@ Eine Todo-Liste für den Desktop, die direkt als Markdown in deinem [Obsidian](h
 - Archiv für erledigte Punkte (`Todo-Archiv.md`)
 - **Google Tasks** als Speicher, allein oder zusammen mit Obsidian (ab 2.0, siehe unten)
 - Als **Seitenleiste** am Bildschirmrand (gleitet herein, wenn die Maus an den Rand fährt; ✕ oder ein Klick in ein anderes Fenster schiebt sie wieder weg), auf dem **Desktop** oder **beides**
+- **Filter** (Linux ab 2.3): „+ Filter“ oben in der Liste legt einen an, das „+“ neben einem Eintrag weist ihn zu, ein Klick oben zeigt nur diese Einträge. In der Datei stehen sie als `#name` (unter Windows heißen sie noch „Tags“)
+- **Schnell-Eingabe** (Linux ab 2.3): „Zahnarzt morgen 15 Uhr“ eintippen, Enter speichert mit Termin. Heute, Morgen und die Filter gibt es auch als Knöpfe
+- **Rückgängig** nach jeder Änderung (Linux ab 2.3)
 - Lange Listen: passen nicht alle Einträge auf den Bildschirm, blättert man mit dem Mausrad
 - Einstellungen über das Zahnrad: Seite, Breite, Schriftgröße, Hintergrund, Akzentfarbe, Tempo, Öffnen (Schieberegler: sofort bis 1,5 s Warten am Rand), Einblenden, Erinnerungen, Tastenkürzel, Todo-Datei, Updates
-- Tastenkürzel für einen neuen Eintrag, von überall – Enter speichert sofort (Standard Windows: **Win+Shift+T** bzw. Strg+Alt+T, KDE: **Meta+Shift+T**; im Zahnrad änderbar)
+- Tastenkürzel für einen neuen Eintrag, von überall – Enter speichert sofort (Standard Windows: **Win+Shift+T** bzw. Strg+Alt+T, KDE: **Meta+Shift+T**; im Zahnrad änderbar). Unter KDE holt **Meta+Shift+L** die Liste nach vorn
 
 ## Google Tasks (ab 2.0)
 
@@ -54,7 +57,7 @@ Das Setup
 - findet Obsidian (Paket, Flatpak, Snap oder AppImage) und installiert es auf Wunsch mit (Flatpak, sonst AppImage),
 - lässt dich einen vorhandenen Vault wählen oder einen neuen anlegen und verwendet eine vorhandene `Todo.md` weiter,
 - installiert das Widget (als Seitenleiste am rechten Rand, auf dem Desktop oder beides) und richtet **Meta+Shift+T** als Tastenkürzel ein,
-- legt im Startmenü „Task Board starten“, „Task Board neu starten“, „Task Board beenden“ und „Task Board entfernen“ an,
+- legt im Startmenü „Task Board starten“, „Task Board neu starten“, „Task Board beenden“, „Task Board zeigen“ und „Task Board entfernen“ an,
 - braucht keine Root-Rechte.
 
 **Startmenü:** „Starten“ zeigt die Liste wieder an und holt sie mit allen Einstellungen auf den aktuellen Desktop, falls sie dort fehlt (z. B. weil sie auf einer anderen Aktivität oder einem gerade nicht angeschlossenen Bildschirm liegt). „Neu starten“ startet die Arbeitsfläche (Plasma) neu, in der Task Board läuft. „Beenden“ blendet Liste und Seitenleiste bis zum nächsten Anmelden aus.

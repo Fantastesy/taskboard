@@ -37,8 +37,8 @@ Item {
     property double shownAt: 0
     property bool debugEdge: false      // nur fuer Tests: Streifen rot zeigen
 
-    function show() {
-        if (!active) return;
+    function show(force) {
+        if (!active && !force) return;
         leaveTimer.stop();
         if (!shown) {
             // frisch geoeffnet: oben anfangen, die Maus muss erst noch vom Rand zur Liste
@@ -49,6 +49,15 @@ Item {
         shown = true;
     }
     function hide() { leaveTimer.stop(); openTimer.stop(); jitterTimer.stop(); revealTimer.stop(); revealing = false; shown = false; }
+    // Tastenkuerzel: rein/raus, auch bei Anzeige "Desktop". Bleibt offen bis zum naechsten Druck, zum X oder bis ein
+    // anderes Programm aktiv wird; der Cursor steht gleich in der Schnell-Eingabe.
+    function toggle() {
+        if (app && app.stopped) return;
+        if (shown) { app.hideReveal(); return; }
+        show(true);
+        panel.requestActivate();
+        Qt.callLater(panelView.focusQuick);
+    }
     function leaveIn(ms) { leaveTimer.interval = ms; leaveTimer.restart(); }
     // Maus am Rand
     // solange die Maus am Rand bleibt, bleibt die Liste offen; erst wenn sie Rand und Liste verlaesst, hinaus
@@ -104,7 +113,7 @@ Item {
         id: leaveTimer
         interval: side.leaveMs
         // waehrend in der Liste getippt wird oder ein Dateidialog offen ist, nicht wegfahren
-        onTriggered: if (side.app.editing) restart(); else if (!side.mouseInside && !side.onEdge && !side.revealing) side.shown = false
+        onTriggered: if (side.app.editing || side.app.typing) restart(); else if (!side.mouseInside && !side.onEdge && !side.revealing) side.shown = false
     }
     Timer { id: revealTimer; onTriggered: side.revealEnd() }
     // "Kurz warten": erst hereingleiten, wenn die Maus so lange am Rand geblieben ist
@@ -116,7 +125,7 @@ Item {
     // ---------- anderes Programm aktiv (Klick in sein Fenster, Alt+Tab): sofort hinaus ----------
     Loader {
         id: activeWatch
-        active: side.active
+        active: side.active || side.shown
         source: "ActiveWindowWatch.qml"
     }
     Connections {
@@ -124,7 +133,7 @@ Item {
         ignoreUnknownSignals: true
         function onOtherAppActivated() {
             // die ersten 2 Sekunden nicht: beim Anmelden holen sich startende Programme selbst den Fokus
-            if (!side.shown || side.app.editing || Date.now() - side.shownAt < 2000) return;
+            if (!side.shown || side.app.editing || side.app.typing || Date.now() - side.shownAt < 2000) return;
             side.app.hideReveal();
         }
     }

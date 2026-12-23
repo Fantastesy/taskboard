@@ -80,7 +80,7 @@ ColumnLayout {
             PC3.Label {
                 id: titleLabel
                 // so breit wie noetig, damit der Termin direkt dahinter steht; lange Texte brechen um
-                Layout.maximumWidth: head.width - checkW - dueRow.implicitWidth - tagRow.implicitWidth - progress.implicitWidth - clip.implicitWidth - head.spacing * 5
+                Layout.maximumWidth: head.width - checkW - dueRow.implicitWidth - tagRow.implicitWidth - progress.width - clip.implicitWidth - head.spacing * 7
                 readonly property real checkW: Kirigami.Units.gridUnit
                 text: taskRow.row.title
                 wrapMode: Text.WordWrap
@@ -110,7 +110,6 @@ ColumnLayout {
             // Tags als farbige Etiketten (Farbe aus den Einstellungen)
             RowLayout {
                 id: tagRow
-                visible: taskRow.row.tags.length > 0
                 spacing: 4
                 Repeater {
                     model: taskRow.row.tags
@@ -129,16 +128,54 @@ ColumnLayout {
                             font.pixelSize: Kirigami.Theme.defaultFont.pixelSize * 0.85 * taskRow.fs
                             font.weight: Font.DemiBold
                         }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: taskRow.app.togglePick(taskRow.row.key) }
                     }
+                }
+                // Filter zuweisen: klappt darunter die Filter zum Anklicken auf
+                Rectangle {
+                    id: pickBtn
+                    implicitWidth: Math.round(Kirigami.Units.gridUnit * 1.15)
+                    implicitHeight: implicitWidth
+                    radius: height / 2
+                    color: pickHover.hovered || taskRow.row.picking ? P.btnHover : "transparent"
+                    border.width: 1
+                    border.color: P.btnStroke
+                    PC3.Label { anchors.centerIn: parent; text: taskRow.row.picking ? "×" : "+"; color: pickHover.hovered ? P.text : P.done }
+                    HoverHandler { id: pickHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: taskRow.app.togglePick(taskRow.row.key) }
+                    PC3.ToolTip { text: "Filter zuweisen"; visible: pickHover.hovered }
                 }
             }
             Item { Layout.fillWidth: true }
-            PC3.Label {
+            // Fortschritt der Unteraufgaben; Klick klappt sie ein oder aus
+            Item {
                 id: progress
                 visible: taskRow.row.subs.length > 0
-                text: taskRow.row.subsDone + "/" + taskRow.row.subs.length
-                font.weight: Font.DemiBold
-                color: P.muted(taskRow.clear)
+                implicitWidth: visible ? progressRow.implicitWidth : 0
+                implicitHeight: progressRow.implicitHeight + 5
+                RowLayout {
+                    id: progressRow
+                    spacing: 3
+                    PC3.Label { text: taskRow.row.folded ? "▸" : "▾"; color: progressHover.hovered ? P.text : P.muted(taskRow.clear) }
+                    PC3.Label {
+                        text: taskRow.row.subsDone + "/" + taskRow.row.subs.length
+                        font.weight: Font.DemiBold
+                        color: progressHover.hovered ? P.text : P.muted(taskRow.clear)
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width; height: 3; radius: 1.5
+                    color: P.chipStroke
+                    Rectangle {
+                        width: parent.width * taskRow.row.subsDone / Math.max(1, taskRow.row.subs.length)
+                        height: parent.height; radius: parent.radius
+                        color: P.check(Plasmoid.configuration.accent)
+                    }
+                }
+                HoverHandler { id: progressHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: taskRow.app.toggleSubs(taskRow.row.key) }
             }
             Chip {
                 id: clip
@@ -150,14 +187,41 @@ ColumnLayout {
             }
         }
     }
-    // ---------- Unteraufgaben (immer sichtbar) ----------
+    // ---------- Filter zum Anklicken (nach Klick auf "+") ----------
+    Flow {
+        visible: taskRow.row.picking
+        Layout.fillWidth: true
+        Layout.leftMargin: Kirigami.Units.gridUnit * 1.6
+        Layout.bottomMargin: Kirigami.Units.smallSpacing
+        spacing: Kirigami.Units.smallSpacing
+        Repeater {
+            model: taskRow.row.picking ? taskRow.app.tagList : []
+            delegate: Chip {
+                readonly property bool on: taskRow.row.tags.some(function (t) { return t.name.toLowerCase() === modelData.name.toLowerCase(); })
+                text: (on ? "✓ " : "") + modelData.name
+                fontScale: 0.85
+                implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.35)
+                fill: on ? P.tagDot(modelData.color) : (hovered ? P.chipHover : P.chip)
+                textColor: on ? P.text : P.tagText(modelData.color)
+                onClicked: taskRow.app.toggleFilter(taskRow.row.line, taskRow.row.orig, modelData.name)
+            }
+        }
+        PC3.Label {
+            visible: taskRow.app.tagList.length === 0
+            text: "Noch keine Filter – oben „+ Filter“ anklicken"
+            color: P.done
+            font: Kirigami.Theme.smallFont
+        }
+    }
+
+    // ---------- Unteraufgaben (einklappbar ueber den Fortschritt) ----------
     Repeater {
         model: taskRow.row.subs
         delegate: RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: Kirigami.Units.gridUnit * 1.6
             Layout.topMargin: 2
-            visible: !(taskRow.editKind === "sub" && taskRow.editLine === modelData.line)
+            visible: !taskRow.row.folded && !(taskRow.editKind === "sub" && taskRow.editLine === modelData.line)
             spacing: Kirigami.Units.largeSpacing
             Check {
                 size: Kirigami.Units.gridUnit * 0.85

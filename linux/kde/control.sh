@@ -6,6 +6,7 @@
 #   control.sh restart   Plasma neu starten (Task Board laeuft darin) und danach wie "start"
 #   control.sh stop      Task Board bis zum naechsten Anmelden anhalten: Liste und Seitenleiste verschwinden, kein
 #                        Abgleich, keine Erinnerungen. "start" oder "restart" holt es zurueck.
+#   control.sh show      Liste nach vorn holen bzw. wieder wegschieben (Tastenkuerzel Meta+Shift+L, seit 2.3.0)
 APP="Task Board"
 PLUGIN_ID="io.github.fantastesy.taskboard"
 SHORTCUT="Meta+Shift+T"
@@ -23,7 +24,7 @@ ACTION="${1:-start}"
 log() { mkdir -p "$DIR"; printf '%s %s\n' "$(date +%FT%T)" "Startmenue $ACTION: $*" >> "$LOG"; }
 note() { command -v notify-send >/dev/null 2>&1 && notify-send -a "$APP" -i checkbox "$1" "$2"; }
 
-case "$ACTION" in start|restart|stop) ;; *) echo "Aufruf: control.sh start|restart|stop" >&2; exit 2 ;; esac
+case "$ACTION" in start|restart|stop|show) ;; *) echo "Aufruf: control.sh start|restart|stop|show" >&2; exit 2 ;; esac
 
 # Neustart abgekoppelt ausfuehren: als eigener kurzlebiger systemd-Dienst. Plasma startet Programme aus dem
 # Startmenue zwar ohnehin getrennt von sich, so bleibt es aber auch bei anderen Startern sicher.
@@ -32,7 +33,7 @@ if [ "$ACTION" = restart ] && [ -z "${TASKBOARD_DETACHED:-}" ] && command -v sys
 fi
 
 # Starten/Neustarten nicht doppelt laufen lassen (zweimal schnell hintereinander geklickt)
-if [ "$ACTION" != stop ] && command -v flock >/dev/null 2>&1; then
+if [ "$ACTION" != stop ] && [ "$ACTION" != show ] && command -v flock >/dev/null 2>&1; then
     exec 9>"${XDG_RUNTIME_DIR:-/tmp}/taskboard-control-$(id -u).lock"
     flock -n 9 || exit 0
 fi
@@ -201,6 +202,12 @@ report() {   # $1 = Ueberschrift, wenn alles geklappt hat
 }
 
 case "$ACTION" in
+    show)
+        # genau einem Widget Bescheid geben; ist Task Board beendet, startet das Kuerzel es wieder
+        [ -e "$STOP_FLAG" ] && exec sh "$0" start
+        plasma_query "var w = null; panels().concat(desktops()).forEach(function (c) { c.widgets('$PLUGIN_ID').forEach(function (x) { w = w || x; }); });
+if (w) { w.currentConfigGroup = ['General']; w.writeConfig('showTick', '$(date +%s%N)'); w.reloadConfig(); }" >/dev/null
+        ;;
     stop)
         : > "$STOP_FLAG"
         log "angehalten bis zum naechsten Anmelden"

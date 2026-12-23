@@ -1,0 +1,4 @@
+c mode=desktop 1; c toggleside 1; c "addfilter=Einkauf"; X=$(q state); ok "leerer Filter steht da" '[[ "$X" == *"Einkauf0"* ]]'
+c "filter=#einkauf"; g panel 1-leer; c "quick=Milch"; ok "landet im Filter" 'grep -q "Milch #Einkauf" $F'; g panel 2-gefuellt
+c "filter="; cp $F $HOME/v1; c "delfilter=Schule" 1.2; X=$(q state); ok "Filter geloescht, Eintraege da" '! grep -q "#Schule" $F && grep -q "Test Mathe" $F && [[ "${X#*filters=}" != *Schule* ]]'
+c undo 1.2; ok "zurueck" 'cmp $F $HOME/v1'; c "tags=Schule:blau,Privat:pink,Einkauf:gruen"; g panel 3-farben; c mode=desktop; c pick=0; c setfilter=0,Einkauf 1; ok "Klick weist zu" 'grep -q "Training #Einkauf 🔁" $F'; g panel 5-klick; c setfilter=0,Einkauf 1; ok "Klick nimmt weg" 'cmp $F $HOME/v1'; c pick=0; c "quickpick=Brot|Einkauf"; g panel 6-anlegen; c "quickpick=Käse|Privat|ja" 1; ok "angeklickt angelegt" 'grep -q "Käse #.*📅 $(date -d tomorrow +%F)" $F'; c settings 1; g settings 4-einst; c closesettings

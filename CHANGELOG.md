@@ -1,5 +1,24 @@
 # Änderungen
 
+## 2.3.0 – 23. Dezember 2026
+
+### Linux (KDE)
+- **Schnell-Eingabe:** Unten in der Liste eintippen, Enter speichert. Task Board versteht dabei Datum, Uhrzeit, Wiederholung und Filter: „Zahnarzt morgen 15 Uhr #privat“, „Müll jeden Dienstag 7 Uhr“, „Abgabe in 2 Wochen“, „Geschenk 24.12.“. Was erkannt wurde, steht schon beim Tippen darunter. „Mehr“ öffnet das Formular mit diesen Angaben.
+- **Rückgängig:** Nach jeder Änderung (Abhaken, Löschen, Archivieren, Verschieben, Bearbeiten) steht 12 Sekunden lang ein Knopf unter der Liste. Wurde die Datei inzwischen woanders geändert, überschreibt er nichts.
+- **Filter statt Tags:** Tags heißen jetzt Filter und stehen oben in der Liste. Anklicken zeigt nur diese Einträge, „+ Filter“ legt einen neuen an. Zugewiesen wird per Klick: „+“ neben dem Eintrag oder die Knöpfe unter der Schnell-Eingabe. „Heute“ zeigt Fälliges und Überfälliges. In der Datei stehen sie weiter als #name. Wer einen Filter löscht, behält die Einträge. Neben der Zahl der offenen Einträge steht, wie viele heute dran sind.
+- **Unteraufgaben einklappen:** Klick auf den Fortschritt („1/4“, jetzt mit Balken). Bleibt nach einem Neustart so.
+- **Liste per Tastenkürzel:** Meta+Shift+L holt die Liste nach vorn, der Cursor steht gleich in der Schnell-Eingabe. Nochmal drücken schiebt sie weg.
+- **Neuer Stil „Glas“** in den Einstellungen.
+- Das Kästchen reagiert beim Abhaken sofort.
+- **Große Dateien:** Ab etwa 95 KB ließ sich das Archiv nicht mehr speichern, Archivieren und wiederkehrende Einträge taten dann ohne Meldung nichts. Behoben; klappt das Speichern nicht, steht das jetzt unter der Liste.
+- **Updates lassen die Liste in der Taskleiste:** Lag Task Board in einer normalen Leiste, legte jedes Update es mit Standardeinstellungen neu auf den Desktop.
+- **Eigene Reihenfolge bleibt:** Ein neu angelegtes Widget sortiert die vorhandene Liste nicht mehr nach Datum um.
+- Termine, die weit weg sind, zeigen das Jahr („01.04.2028“). Lange Einträge mit Termin, Filter und Unteraufgaben schneiden die Büroklammer nicht mehr ab.
+- Die Liste wird nur noch neu gezeichnet, wenn sich etwas geändert hat.
+
+### Windows
+- Keine Änderungen, Windows bleibt bei 2.1.1.
+
 ## 2.2.1 – 15. Dezember 2026
 
 ### Linux (KDE)

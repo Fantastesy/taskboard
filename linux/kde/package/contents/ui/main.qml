@@ -32,6 +32,16 @@ PlasmoidItem {
     property bool fileMissing: false
     property var rows: []              // aufbereitete Punkte fuer die Ansicht
     property var openNotes: ({})       // Text eines Punkts -> Notizen aufgeklappt
+    property var foldedSubs: ({})      // Text eines Punkts -> Unteraufgaben eingeklappt (bleibt gespeichert)
+    property string pickKey: ""        // Eintrag, unter dem gerade die Filter zum Anklicken stehen
+    property string filter: ""         // "" | "today" | "#tag" (Core.matchesFilter)
+    property var filters: []           // Auswahl fuer die Filterzeile
+    property int dueCount: 0           // heute faellig oder ueberfaellig
+    property int hiddenByLimit: 0      // Eintraege ueber maxItems
+    property string rowsJson: ""
+    // in der Schnell-Eingabe steht Text: Seitenleiste bleibt offen
+    property bool typing: false
+    onFilterChanged: rebuildRows()
     property bool collapsed: false
     // alle Eintraege zeigen (die Liste blaettert, wenn sie nicht auf den Bildschirm passt); die Grenze ist
     // nur ein Schutz gegen riesige Dateien
@@ -295,9 +305,14 @@ PlasmoidItem {
         });
     }
     function writeFile(path, content, cb) {
-        var tmp = path + ".taskboard.tmp";
-        run('printf %s ' + q(Core.toBase64(content)) + ' | base64 -d > ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(path),
-            function (code) { cb(code === 0); });
+        // in Stuecken: Linux erlaubt hoechstens 128 KB pro Befehl, ein grosses Archiv liess sich sonst nicht mehr speichern
+        var tmp = path + ".taskboard.tmp", parts = Core.chunks(Core.toBase64(content), 60000);
+        function next(i) {
+            var last = i === parts.length - 1;
+            run('printf %s ' + q(parts[i]) + ' | base64 -d ' + (i === 0 ? '> ' : '>> ') + q(tmp) + (last ? ' && mv -f ' + q(tmp) + ' ' + q(path) : ''),
+                function (code) { if (code !== 0) cb(false); else if (last) cb(true); else next(i + 1); });
+        }
+        next(0);
     }
 
     // ---------- Einstellungen laden ----------
@@ -361,9 +376,17 @@ PlasmoidItem {
     function rebuildRows() {
         if (editing) { pendingRebuild = true; return; }
         pendingRebuild = false;
-        if (!model) { rows = []; return; }
+        if (!model) { rows = []; rowsJson = ""; filters = []; dueCount = 0; hiddenByLimit = 0; return; }
         var out = [];
-        var shown = model.display.slice(0, maxItems);
+        var used = Core.usedFilters(model);
+        if (used.join(",") !== usedNames.join(",")) usedNames = used;
+        filters = Core.filtersOf(model, new Date(), tagList.map(function (t) { return t.name; }));
+        // letzter Eintrag des Filters erledigt: wieder alles zeigen
+        if (filter !== "" && !filters.some(function (f) { return f.key === filter; })) { filter = ""; return; }
+        dueCount = model.display.filter(function (t) { return !t.done && Core.isDueNow(t); }).length;
+        var hits = model.display.filter(function (t) { return Core.matchesFilter(t, filter); });
+        hiddenByLimit = Math.max(0, hits.length - maxItems);
+        var shown = hits.slice(0, maxItems);
         shown.forEach(function (t) {
             var di = dueInfo(t.text, t.done);
             var subsDone = 0;
@@ -381,25 +404,38 @@ PlasmoidItem {
             out.push({ key: noteKey, line: t.line, orig: model.lines[t.line], done: t.done, title: Core.taskText(t.text),
                        dueLabel: di.label, dueState: di.state, repeat: !!Core.ruleOf(t.text),
                        tags: t.tags.map(function (n) { return { name: n, color: tagColor(n) }; }),
-                       subs: subs, subsDone: subsDone, notes: notes, open: !!openNotes[noteKey] });
+                       subs: subs, subsDone: subsDone, notes: notes, open: !!openNotes[noteKey], folded: !!foldedSubs[noteKey], picking: pickKey === noteKey });
         });
+        // nur bei echten Aenderungen neu zeichnen: jede Zuweisung baut alle Zeilen neu auf
+        var json = JSON.stringify(out);
+        if (json === rowsJson) return;
+        rowsJson = json;
         rows = out;
     }
 
     // ---------- Tags ----------
     // [{ name, color }] aus den Einstellungen ("arbeit:blau,privat:pink")
-    readonly property var tagList: Core.parseTagConf(Plasmoid.configuration.tags)
+    // In der Oberflaeche heissen sie "Filter"; in der Datei stehen sie als #name. Angelegte zuerst, danach alle,
+    // die nur in der Liste vorkommen (grau, bis man ihnen eine Farbe gibt).
+    property var usedNames: []
+    readonly property var tagList: {
+        var list = Core.parseTagConf(Plasmoid.configuration.tags), seen = {};
+        list.forEach(function (t) { seen[t.name.toLowerCase()] = true; });
+        return list.concat(usedNames.filter(function (n) { return !seen[n.toLowerCase()]; }).map(function (n) { return { name: n, color: "grau" }; }));
+    }
+    function isUsed(name) { return usedNames.some(function (n) { return n.toLowerCase() === name.toLowerCase(); }); }
     onTagListChanged: rebuildRows()
     function tagColor(name) {
         for (var i = 0; i < tagList.length; i++) if (tagList[i].name.toLowerCase() === String(name).toLowerCase()) return tagList[i].color;
         return "grau";
     }
     function saveTags(list) { Plasmoid.configuration.tags = Core.tagConfString(list); }
+    readonly property int maxFilters: 12
     function addTag(name, color) {
         name = Core.cleanTag(name);
         if (!name || !/\D/.test(name)) return false;
         var list = tagList.slice();
-        if (list.length >= 8) return false;          // wie Windows: hoechstens 8 Tags
+        if (list.length >= maxFilters) return false;
         for (var i = 0; i < list.length; i++) if (list[i].name.toLowerCase() === name.toLowerCase()) return false;
         // wie Windows: erste noch nicht benutzte Farbe
         if (!color) {
@@ -412,7 +448,11 @@ PlasmoidItem {
         saveTags(list);
         return true;
     }
-    function removeTag(name) { saveTags(tagList.filter(function (t) { return t.name !== name; })); }
+    // Filter loeschen: auch aus den Eintraegen nehmen (mit "Rueckgaengig" unter der Liste)
+    function removeTag(name) {
+        if (isUsed(name)) enqueue(function (m) { return Core.dropFilter(m, name); }, "Filter „" + name + "“ gelöscht");
+        saveTags(tagList.filter(function (t) { return t.name !== name; }));
+    }
     // naechste Farbe fuer einen Tag (Klick auf den Farbpunkt)
     function cycleTagColor(name) {
         saveTags(tagList.map(function (t) {
@@ -429,7 +469,7 @@ PlasmoidItem {
             var a = Core.findTask(m, fromLine, fromOrig), b = Core.findTask(m, toLine, toOrig);
             if (!a || !b || a.done || b.done) return false;
             return Core.moveTask(m, a, b);
-        });
+        }, "Verschoben");
     }
     // Umstieg auf die eigene Reihenfolge (seit 1.3.0): die Datei einmal so ordnen, wie sie bisher angezeigt wurde
     function migrateOrder() {
@@ -478,37 +518,80 @@ PlasmoidItem {
     // op(model) aendert model.lines und gibt zurueck:
     //   false/undefined = nichts zu tun, true = Todo speichern,
     //   { archive: [bloecke], after: function(model) } = erst Archiv schreiben, dann after() und Todo speichern
-    function enqueue(op) {
-        queue.push(op);
+    // label = Text neben "Rueckgaengig"; follow = gehoert noch zur vorigen Aenderung (Wiederholung weiterschieben)
+    function enqueue(op, label, follow) {
+        queue.push({ run: op, label: label || "", follow: !!follow });
         if (!busy) nextOp();
     }
     function nextOp() {
         if (queue.length === 0) { busy = false; return; }
         busy = true;
-        var op = queue.shift();
+        var job = queue.shift();
         readFile(todoFile, function (c) {
             if (c === null) { fileMissing = true; return nextOp(); }
             var m = Core.parse(c);
-            var r = op(m);
+            var r = job.run(m);
             if (!r) { setContent(c); return nextOp(); }
+            var archBefore = null, archAfter = null;
             var saveTodo = function () {
                 var nc = Core.serialize(m);
                 writeFile(todoFile, nc, function (ok) {
-                    if (ok) setContent(nc);
+                    if (ok) { setContent(nc); noteUndo(job, c, nc, archBefore, archAfter); }
+                    else showNotice("Speichern hat nicht geklappt");
                     nextOp();
                 });
             };
             if (r === true) return saveTodo();
+            if (r.restore !== undefined) return restoreFiles(r);
             // erst ins Archiv, nur bei Erfolg die Todo.md aendern
             readFile(archiveFile, function (ac) {
-                writeFile(archiveFile, Core.appendArchive(ac || "", r.archive, new Date()), function (ok) {
-                    if (!ok) return nextOp();
+                var na = Core.appendArchive(ac || "", r.archive, new Date());
+                writeFile(archiveFile, na, function (ok) {
+                    if (!ok) { showNotice("Das Archiv ließ sich nicht speichern"); return nextOp(); }
+                    archBefore = ac || ""; archAfter = na;
                     r.after(m);
                     saveTodo();
                 });
             });
         });
     }
+
+    // ---------- Rueckgaengig (nur die letzte Aenderung, 12 Sekunden lang) ----------
+    property var undo: null             // { label, before, after, archBefore, archAfter }
+    property string notice: ""          // kurze Fehlermeldung an derselben Stelle
+    Timer { id: undoTimer; interval: 12000; onTriggered: { root.undo = null; root.notice = ""; } }
+    function showNotice(t) { undo = null; notice = t; undoTimer.restart(); }
+    function noteUndo(job, before, after, archBefore, archAfter) {
+        if (job.follow && undo && undo.after === before)
+            undo = { label: undo.label, before: undo.before, after: after,
+                     archBefore: undo.archBefore !== null ? undo.archBefore : archBefore, archAfter: archAfter !== null ? archAfter : undo.archAfter };
+        else undo = job.label ? { label: job.label, before: before, after: after, archBefore: archBefore, archAfter: archAfter } : null;
+        notice = "";
+        if (undo) undoTimer.restart();
+    }
+    function undoLast() {
+        var u = undo;
+        undo = null;
+        if (!u) return;
+        enqueue(function (m) {
+            // inzwischen in Obsidian oder vom Abgleich geaendert: nichts ueberschreiben
+            if (Core.serialize(m) !== u.after) { showNotice("Geht nicht mehr – die Liste wurde inzwischen geändert"); return false; }
+            return { restore: Core.undoContent(u.before, u.after), archBefore: u.archBefore, archAfter: u.archAfter };
+        });
+    }
+    // zuerst die Todo.md: geht danach etwas schief, steht der Eintrag hoechstens doppelt da und fehlt nie
+    function restoreFiles(r) {
+        writeFile(todoFile, r.restore, function (ok) {
+            if (!ok) { showNotice("Rückgängig hat nicht geklappt"); return nextOp(); }
+            setContent(r.restore);
+            if (r.archAfter === null) return nextOp();
+            readFile(archiveFile, function (ac) {
+                if (ac !== r.archAfter) return nextOp();
+                writeFile(archiveFile, r.archBefore, function (ok2) { if (!ok2) showNotice("Das Archiv ließ sich nicht speichern"); nextOp(); });
+            });
+        });
+    }
+    function shortTitle(text) { var t = Core.taskText(text); return "„" + (t.length > 24 ? t.substring(0, 23) + "…" : t) + "“ "; }
 
     function rollOp(m) {
         var r = Core.rollRecurring(m, new Date());
@@ -517,14 +600,15 @@ PlasmoidItem {
     }
 
     function toggle(line, orig) {
+        var row = model ? Core.findTask(model, line, orig) : null;
         enqueue(function (m) {
             var t = Core.findTask(m, line, orig);
             if (!t) return false;
             Core.flip(m, t.line, new Date());
             // wiederkehrend: gleich weiterschieben (nach dem Speichern als eigene Aenderung)
-            if (Core.ruleOf(t.text)) enqueue(function (mm) { return rollOp(mm); });
+            if (Core.ruleOf(t.text)) enqueue(function (mm) { return rollOp(mm); }, "", true);
             return true;
-        });
+        }, row ? shortTitle(row.text) + (row.done ? "wieder offen" : "erledigt") : "Geändert");
     }
     function toggleSub(taskLine, taskOrig, line, orig) {
         enqueue(function (m) {
@@ -534,7 +618,30 @@ PlasmoidItem {
             if (ln < 0) return false;
             Core.flip(m, ln, new Date());
             return true;
-        });
+        }, "Unteraufgabe geändert");
+    }
+    // ---------- Filter per Klick zuweisen ----------
+    function togglePick(key) { pickKey = pickKey === key ? "" : key; rebuildRows(); }
+    function toggleFilter(line, orig, name) {
+        enqueue(function (m) {
+            var t = Core.findTask(m, line, orig);
+            if (!t) return false;
+            var a = Core.stripMarker(t.text), b = Core.stripMarker(Core.toggleFilter(m, t, name));
+            // der Text ist der Schluessel: Aufgeklapptes bleibt aufgeklappt
+            if (pickKey === a) pickKey = b;
+            if (openNotes[a]) openNotes[b] = true;
+            if (foldedSubs[a]) { foldedSubs[b] = true; Plasmoid.configuration.foldedSubs = JSON.stringify(Object.keys(foldedSubs)); }
+            return true;
+        }, "Filter geändert");
+    }
+    function toggleSubs(key) {
+        var e = foldedSubs, live = {};
+        if (e[key]) delete e[key]; else e[key] = true;
+        // nur merken, was es noch gibt
+        if (model) model.display.forEach(function (t) { var k = Core.stripMarker(t.text); if (e[k]) live[k] = true; });
+        foldedSubs = live;
+        Plasmoid.configuration.foldedSubs = JSON.stringify(Object.keys(live));
+        rebuildRows();
     }
     function toggleNotes(key) {
         var e = openNotes;
@@ -547,7 +654,7 @@ PlasmoidItem {
             var r = Core.cleanup(m, new Date());
             if (!r) return false;
             return { archive: r.blocks, after: function (mm) { Core.removeLines(mm, r.remove); } };
-        });
+        }, "Erledigte archiviert");
     }
     // Notiz / Unteraufgabe / Datei hinzufuegen
     function addChild(taskLine, taskOrig, kind, text) {
@@ -559,7 +666,7 @@ PlasmoidItem {
             Core.addChild(m, t, kind, text, new Date());
             if (kind !== "sub") { var e = openNotes; e[Core.stripMarker(t.text)] = true; openNotes = e; }
             return true;
-        });
+        }, kind === "sub" ? "Unteraufgabe angelegt" : "Notiz angelegt");
     }
     // Notiz / Unteraufgabe aendern (leer = loeschen)
     function editChild(taskLine, taskOrig, line, orig, text) {
@@ -570,7 +677,7 @@ PlasmoidItem {
             if (ln < 0) return false;
             Core.editChild(m, ln, text, new Date());
             return true;
-        });
+        }, Core.trim(text) ? "Geändert" : "Gelöscht");
     }
     function childInput(line) { return model ? Core.childInput(model, line) : ""; }
 
@@ -584,6 +691,25 @@ PlasmoidItem {
             form.openNew();
         }
     }
+    // Schnell-Eingabe: Enter speichert sofort, "Mehr" oeffnet das Formular mit dem, was schon erkannt wurde
+    // date, tags: unter dem Eingabefeld angeklickt
+    function quickForm(text, date, tags) {
+        var f = Core.quickParse(text);
+        if (date) f.date = date;
+        (tags || []).forEach(function (n) { if (!f.tags.some(function (t) { return t.toLowerCase() === n.toLowerCase(); })) f.tags.push(n); });
+        return f;
+    }
+    function quickAdd(text, date, tags) {
+        var f = quickForm(text, date, tags);
+        if (!f.title) return;
+        // im gewaehlten Filter angelegt: Eintrag passend machen, sonst waere er gleich unsichtbar
+        if (filter === "today" && !f.date) f.date = Core.iso(Core.today());
+        else if (filter.charAt(0) === "#" && !f.tags.some(function (t) { return "#" + t.toLowerCase() === filter; }))
+            f.tags.push(filters.filter(function (x) { return x.key === filter; })[0].label);
+        if (filter === "today" && f.date > Core.iso(Core.today())) filter = "";
+        saveForm("new", -1, "", f);
+    }
+    function quickMore(text, date, tags) { form.openNew(quickForm(text, date, tags)); }
     function saveForm(mode, line, orig, values) {
         enqueue(function (m) {
             if (mode === "new") {
@@ -596,10 +722,12 @@ PlasmoidItem {
             var wasOpen = openNotes[Core.stripMarker(t.text)];
             var nt = Core.editTask(m, t, values);
             if (wasOpen) { var e2 = openNotes; e2[Core.stripMarker(nt)] = true; openNotes = e2; }
+            if (foldedSubs[Core.stripMarker(t.text)]) { var e3 = foldedSubs; e3[Core.stripMarker(nt)] = true; foldedSubs = e3; Plasmoid.configuration.foldedSubs = JSON.stringify(Object.keys(e3)); }
             return true;
-        });
+        }, shortTitle(values.title) + (mode === "new" ? "angelegt" : "geändert"));
     }
     function deleteTask(line, orig) {
+        var row = model ? Core.findTask(model, line, orig) : null;
         enqueue(function (m) {
             var t = Core.findTask(m, line, orig);
             if (!t) return false;
@@ -608,7 +736,7 @@ PlasmoidItem {
                 var t2 = Core.findTask(mm, line, orig);
                 if (t2) Core.removeTask(mm, t2);
             } };
-        });
+        }, (row ? shortTitle(row.text) : "") + "gelöscht");
     }
 
     // ---------- Oeffnen ----------
@@ -658,12 +786,12 @@ PlasmoidItem {
                 var t = m.display[i];
                 if (Core.stripMarker(t.text) === key && !t.done) {
                     Core.flip(m, t.line, new Date());
-                    if (Core.ruleOf(t.text)) enqueue(function (mm) { return rollOp(mm); });
+                    if (Core.ruleOf(t.text)) enqueue(function (mm) { return rollOp(mm); }, "", true);
                     return true;
                 }
             }
             return false;
-        });
+        }, shortTitle(key) + "erledigt");
     }
 
     // ---------- Google Tasks (google-sync.py, gleiche Regeln wie src/google.cs unter Windows) ----------
@@ -874,12 +1002,35 @@ PlasmoidItem {
                 else if (c === "deskinfo") { var d2 = root.fullRepresentationItem.children[0]; var bx = d2.deskContainer(); root.run("printf %s " + root.q(bx ? "halter " + bx.width + "x" + bx.height + " liste " + d2.implicitWidth + "x" + d2.implicitHeight : "kein Halter") + " > /tmp/taskboard-test.out"); }
                 else if (c === "desksize") { var d3 = root.fullRepresentationItem.children[0]; var b3 = d3.deskContainer(); b3.height = d3.implicitHeight; root.run("printf %s " + root.q("halter jetzt " + b3.width + "x" + b3.height) + " > /tmp/taskboard-test.out"); }
                 else if (c === "direct" || c === "undirect") { var dv = root.fullRepresentationItem.children[0]; dv.setDirectMove(c === "direct"); root.run("printf %s " + root.q(dv.box ? "bedingung=" + dv.box.editModeCondition : "kein Halter") + " > /tmp/taskboard-test.out"); }
+                else if (c.indexOf("quick=") === 0) root.quickAdd(c.substring(6));
+                else if (c.indexOf("quicktype=") === 0) root.fullRepresentationItem.children[0].testType(c.substring(10));
+                else if (c.indexOf("quickmore=") === 0) root.quickMore(c.substring(10));
+                else if (c.indexOf("addfilter=") === 0) root.addTag(c.substring(10));
+                else if (c.indexOf("delfilter=") === 0) root.removeTag(c.substring(10));
+                else if (c.indexOf("pick=") === 0) root.togglePick(root.rows[+c.substring(5)].key);
+                else if (c.indexOf("setfilter=") === 0) { var sf = c.substring(10).split(","); root.toggleFilter(root.rows[+sf[0]].line, root.rows[+sf[0]].orig, sf[1]); }
+                else if (c.indexOf("quickpick=") === 0) side.panelList.testPick(c.substring(10));
+                else if (c === "undo") root.undoLast();
+                else if (c.indexOf("filter=") === 0) root.filter = c.substring(7);
+                else if (c.indexOf("fold=") === 0) root.toggleSubs(root.rows[+c.substring(5)].key);
+                else if (c.indexOf("done=") === 0) root.toggle(root.rows[+c.substring(5)].line, root.rows[+c.substring(5)].orig);
+                else if (c.indexOf("delete=") === 0) root.deleteTask(root.rows[+c.substring(7)].line, root.rows[+c.substring(7)].orig);
+                else if (c.indexOf("style=") === 0) Plasmoid.configuration.style = c.substring(6);
+                else if (c === "toggleside") side.toggle();
+                else if (c === "state") root.run('printf %s ' + root.q("undo=" + (root.undo ? root.undo.label : "") + " notice=" + root.notice + " filter=" + root.filter + " filters=" + root.filters.map(function (f) { return f.label + f.count; }).join(",") + " due=" + root.dueCount + " rows=" + root.rows.length + " shown=" + side.shown + " leiste=" + side.panelList.testBar()) + ' > /tmp/taskboard-test.out');
                 else if (c === "status") root.run('printf %s ' + root.q("shown=" + side.shown + " mode=" + root.mode + " hotkey=" + root.hotkey + " version=" + root.version + " stopped=" + root.stopped + " edge=" + side.active) + ' > /tmp/taskboard-test.out');
             });
         })
     }
 
+    // ---------- Liste per Tastenkuerzel (control.sh show setzt showTick) ----------
+    readonly property string showTick: Plasmoid.configuration.showTick
+    property bool started: false
+    onShowTickChanged: if (started && !stopped) { if (inPanel) { expanded = !expanded; if (expanded) Qt.callLater(function () { if (root.fullRepresentationItem) root.fullRepresentationItem.children[0].focusQuick(); }); } else side.toggle(); }
+
     Component.onCompleted: {
+        started = true;
+        try { JSON.parse(Plasmoid.configuration.foldedSubs).forEach(function (k) { foldedSubs[k] = true; }); } catch (e) { foldedSubs = {}; }
         // alte Hintergrund-Stufen (bis 1.2: 218/190/150) auf die neuen umstellen
         var old = { 218: 170, 190: 100, 150: 1 };
         if (old[Plasmoid.configuration.opacity] !== undefined)
